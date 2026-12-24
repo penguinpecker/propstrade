@@ -32,8 +32,8 @@
       "image_build_context": "..",
       "max_instances": 2,
       // Memory and disk are billed for every hour it is awake, CPU only when used. It used 1 GB at most (2026-12-24,
-      // Postgres and the server together): 1.5 GiB, and a whole vCPU, which costs no more and boots faster.
-      "instance_type": { "vcpu": 1, "memory_mib": 1536, "disk_mb": 4000 },
+      // Postgres and the server together): 1.5 GiB. A custom size needs 3 GiB per vCPU, so ½ vCPU, as before.
+      "instance_type": { "vcpu": 0.5, "memory_mib": 1536, "disk_mb": 4000 },
       // Next to the exchange: its services answer from Frankfurt (20-60 ms there, 0.3-1 s from Mumbai, measured 2026-12-24).
       "constraints": { "regions": ["WEUR"] }
     }

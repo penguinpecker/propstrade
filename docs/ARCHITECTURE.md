@@ -864,7 +864,7 @@ Containers and D1 need):
   before any `.toml`). `app/functions/v1/[[path]].js` proxies `/v1/*` to the Worker through that binding, so the API
   is same-origin, the `__Host-` session cookie flows and no api subdomain is needed; it caches public GETs per data
   centre.
-- API: Worker `propstrade-api` (`cloudflare/`) runs ONE container (1 vCPU, 1.5 GiB) holding Postgres 18 and
+- API: Worker `propstrade-api` (`cloudflare/`) runs ONE container (½ vCPU, 1.5 GiB) holding Postgres 18 and
   the server, pinned to western Europe; it sleeps 15 minutes after its last request and the next one wakes it. Server settings are vars in
   `cloudflare/wrangler.jsonc`: `APP_ORIGIN=https://propstrade.pages.dev` (Sign-In With Solana uses its host) and
   `TRUST_PROXY_HOPS=1` (the Worker sets `X-Forwarded-For` to the visitor's `CF-Connecting-IP` only). Secrets:

@@ -45,8 +45,8 @@ also has README.md, SECURITY.md, CONTRIBUTING.md and THIRD-PARTY-NOTICES.md.
   - App: Pages project `propstrade`, https://propstrade.pages.dev (direct upload, no git connection).
     `app/functions/_middleware.js` = geo-block + CSP; `app/functions/v1/[[path]].js` proxies /v1/* to the API Worker
     through the `API` service binding (`app/wrangler.jsonc`), with a per-data-centre edge cache for public GETs.
-  - API: Worker `propstrade-api` (`cloudflare/`) → ONE container (Durable Object `primary-v3`, a custom size of 1 vCPU,
-    1.5 GiB and 4 GB of disk since 2026-12-25, pinned to western Europe next to the exchange, instance in mad01) running Postgres 18 and the server (`cloudflare/Dockerfile`,
+  - API: Worker `propstrade-api` (`cloudflare/`) → ONE container (Durable Object `primary-v3`, a custom size of ½ vCPU,
+    1.5 GiB and 4 GB of disk since 2026-12-25 (a custom size needs 3 GiB per vCPU), pinned to western Europe next to the exchange, instance in mad01) running Postgres 18 and the server (`cloudflare/Dockerfile`,
     `entrypoint.sh`). It sleeps once no request has been in flight for 15 minutes and the next request wakes it; an open
     live stream counts as a request in flight, so the app closes its stream while its tab is hidden (before that, open
     tabs kept it awake 10–16 h a day). Asleep, the keeper, sim and chain loops stop: practice TP/SL fire late. Billed
