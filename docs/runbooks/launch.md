@@ -586,8 +586,9 @@ extensions and need nothing. If `index.html`'s inline theme script ever changes,
 ### 7.1 Current deployment (no custom domain yet)
 
 The app and the API both answer at `https://propstrade.pages.dev`. The API is the Worker `propstrade-api`
-(`cloudflare/`): it runs one container (standard-1: ½ vCPU, 4 GiB) holding Postgres 18 and the server, pinned to
-western Europe, and a cron pings it every 5 minutes so it never sleeps. The server's settings are `vars` in
+(`cloudflare/`): it runs one container (1 vCPU, 1.5 GiB) holding Postgres 18 and the server, pinned to
+western Europe; it sleeps 15 minutes after its last request and the next one wakes it (keep it awake once funded
+accounts are live: HANDOFF.md). The server's settings are `vars` in
 `cloudflare/wrangler.jsonc`; its secrets are set with `npx wrangler secret put NAME` in `cloudflare/`. Deploy it with
 `colima start --vz-rosetta`, then `cd cloudflare && npx wrangler deploy`. Its state is kept as gzip snapshots in D1
 (HANDOFF.md, State on 2026-12-24).
@@ -954,7 +955,7 @@ Monthly (list prices on 2026-09-23; check before buying):
 | Service | Plan | Cost |
 |---|---|---|
 | Alchemy | Pay As You Go with a spend limit ($0.525 per 1M compute units, 10,000 CU/s; Free = 30M CU/month at 300 CU/s, smoke test only) | idle server ≈ 23M CU/month (≈ $12); + ≈ 41M CU/month ≈ $22 per funded account (venue loop and keeper each read every account every 5 s) |
-| Cloudflare | Workers Paid, $5/month (required: Containers, D1); the always-on API container (standard-1, 4 GiB) is billed on top: memory every hour it runs after 25 GiB-hours included, CPU on active use only, 8 GB disk | $5 + ≈ $28–31 for the container (2026-12-24) |
+| Cloudflare | Workers Paid, $5/month (required: Containers, D1); the API container (1 vCPU, 1.5 GiB, 4 GB disk) is billed on top for every hour it is awake: memory and disk after 25 GiB-hours and 200 GB-hours included, CPU on active use only | $5 + ≈ $1.5 (awake 4 h a day) to ≈ $4.8 (10 h); ≈ $13 kept awake for funded accounts (2026-12-25) |
 | Railway | not used since 2026-12-14 (the server moved to Cloudflare, row above) | — |
 | Domain | `props.trade` is a registry premium: ≈ $385 first year, ≈ $55 renewal (ordinary `.trade` names ≈ $5–27) | per year |
 | Telegram, Sentry (developer), Better Stack (free tier) | alerts, heartbeat, uptime | $0 |

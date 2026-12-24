@@ -5,8 +5,9 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-03-01",
   "observability": { "enabled": true },
-  // Keep-awake ping (src/index.ts scheduled): the container never sleeps.
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // No cron: the container sleeps while nobody uses it (src/index.ts sleepAfter). The empty list removes the
+  // keep-awake ping on deploy.
+  "triggers": { "crons": [] },
   "vars": {
     "APP_ORIGIN": "https://propstrade.pages.dev",
     "PUBLIC_ORIGIN": "https://propstrade-api.penguinpecker1.workers.dev",
@@ -30,7 +31,9 @@
       "image": "./Dockerfile",
       "image_build_context": "..",
       "max_instances": 2,
-      "instance_type": "standard-1",
+      // Memory and disk are billed for every hour it is awake, CPU only when used. It used 1 GB at most (2026-12-24,
+      // Postgres and the server together): 1.5 GiB, and a whole vCPU, which costs no more and boots faster.
+      "instance_type": { "vcpu": 1, "memory_mib": 1536, "disk_mb": 4000 },
       // Next to the exchange: its services answer from Frankfurt (20-60 ms there, 0.3-1 s from Mumbai, measured 2026-12-24).
       "constraints": { "regions": ["WEUR"] }
     }

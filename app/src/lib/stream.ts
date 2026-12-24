@@ -15,7 +15,8 @@ export const backoffMs = (failures: number) => Math.min(MAX_BACKOFF_MS, 1000 * 2
 /**
  * Opens the server-sent event stream and keeps it open: reconnects with exponential backoff after errors,
  * after STALE_AFTER_MS of silence (also a connection that never opens), and as soon as the browser comes back
- * online. Returns a close function.
+ * online. Holds no stream while the tab is hidden (an open one keeps the API container awake, and billed) and reopens
+ * it when the tab is shown. Returns a close function.
  */
 export function openStream(url: string, onEvent: (event: StreamEvent) => void, onStatus: (status: StreamStatus) => void): () => void {
   let source: EventSource | null = null;
@@ -24,10 +25,13 @@ export function openStream(url: string, onEvent: (event: StreamEvent) => void, o
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   const online = () => globalThis.navigator?.onLine !== false;
+  const hidden = () => globalThis.document?.visibilityState === 'hidden';
 
   function connect() {
     clearTimeout(retryTimer);
     source?.close();
+    source = null;
+    if (hidden()) return; // handleVisibility reopens it
     source = new EventSource(url, { withCredentials: true });
     lastEventAt = Date.now();
     source.onopen = () => {
@@ -62,6 +66,11 @@ export function openStream(url: string, onEvent: (event: StreamEvent) => void, o
   }, 5_000);
   const handleOnline = () => { failures = 0; connect(); };
   const handleOffline = () => { if (source) fail(); };
+  const handleVisibility = () => {
+    if (hidden()) { clearTimeout(retryTimer); source?.close(); source = null; onStatus('reconnecting'); }
+    else if (!source) { failures = 0; connect(); }
+  };
+  globalThis.document?.addEventListener('visibilitychange', handleVisibility);
   globalThis.addEventListener?.('online', handleOnline);
   globalThis.addEventListener?.('offline', handleOffline);
 
@@ -74,6 +83,7 @@ export function openStream(url: string, onEvent: (event: StreamEvent) => void, o
     clearInterval(watchdog);
     globalThis.removeEventListener?.('online', handleOnline);
     globalThis.removeEventListener?.('offline', handleOffline);
+    globalThis.document?.removeEventListener('visibilitychange', handleVisibility);
   };
 }
 

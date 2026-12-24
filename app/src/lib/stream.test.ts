@@ -93,4 +93,23 @@ describe('openStream', () => {
     vi.advanceTimersByTime(60_000);
     expect(FakeEventSource.instances).toHaveLength(1);
   });
+
+  it('holds no stream while the tab is hidden and reopens it when shown', () => {
+    close();
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    const show = (state: string) => { page.visibilityState = state; page.dispatchEvent(new Event('visibilitychange')); };
+    vi.stubGlobal('document', page);
+    close = openStream('https://api.test/v1/stream', e => events.push(e), s => statuses.push(s));
+    const first = latest();
+    first.open();
+    show('hidden');
+    expect(first.readyState).toBe(FakeEventSource.CLOSED);
+    vi.advanceTimersByTime(STALE_AFTER_MS * 3);
+    expect(latest()).toBe(first); // no retry, no watchdog reopen while hidden
+    show('visible');
+    expect(latest()).not.toBe(first);
+    latest().open();
+    expect(statuses.slice(-3)).toEqual(['connected', 'reconnecting', 'connected']);
+    vi.unstubAllGlobals();
+  });
 });

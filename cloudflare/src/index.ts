@@ -33,7 +33,9 @@ const SNAPSHOT_TABLES: Record<string, string> = { state: "pg_snapshots", candles
 export class PropstradeContainer extends Container<Env> {
   defaultPort = 8080;
   pingEndpoint = "ping/v1/health";
-  sleepAfter = "30m";
+  // Sleeps once no request has been in flight for 15 minutes (an open live stream counts: the app closes it while its
+  // tab is hidden); the next request wakes it. Asleep, the keeper, sim and chain loops stop (HANDOFF.md).
+  sleepAfter = "15m";
   enableInternet = true;
 
   constructor(ctx: DurableObjectState<{}>, env: Env) {
@@ -171,17 +173,5 @@ export default {
     // @cloudflare/containers routes on this header (Container.fetch): only this Worker picks the port.
     headers.delete("cf-container-target-port");
     return container.fetch(new Request(request, { headers }));
-  },
-
-  // Every 5 minutes (wrangler.jsonc triggers): a proxied request renews sleepAfter, so the container (keeper, sim and
-  // chain loops included) never sleeps, and it starts again after a crash without waiting for a visitor.
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const container = env.PROPSTRADE_CONTAINER.get(env.PROPSTRADE_CONTAINER.idFromName(CONTAINER_NAME));
-    ctx.waitUntil(
-      container.fetch(new Request("http://container/v1/health")).then(async (res) => {
-        await res.text();
-        if (!res.ok) console.error(`keep-awake: /v1/health answered ${res.status}`);
-      }),
-    );
   },
 };
