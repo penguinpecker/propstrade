@@ -1,0 +1,10 @@
+// Pages project propstrade (direct upload: npx wrangler pages deploy from app/). This file is the project's binding
+// config: deploys from here replace the dashboard's. It must be .jsonc: Wrangler looks for wrangler.json, then
+// wrangler.jsonc, up every parent folder before any wrangler.toml, so a .toml here loses to a stray parent .jsonc.
+{
+  "$schema": "../cloudflare/node_modules/wrangler/config-schema.json",
+  "name": "propstrade",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-20",
+  "services": [{ "binding": "API", "service": "propstrade-api" }]
+}

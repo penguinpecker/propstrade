@@ -11,6 +11,8 @@ keys/
 *-keypair.json
 .DS_Store
 .vercel/
+.wrangler/
+.dev.vars*
 coverage/
 tests/program/fixtures/*.so
 records.txt

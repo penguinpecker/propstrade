@@ -8,7 +8,7 @@ import { accountHref } from './Workspace.jsx';
 import { SignupReferral } from './Referrals.jsx';
 import { Badge, Button, UsdcIcon, DataRow, Empty, FullAddress, InlineLink, Notice, PageHeading, Pending, RuleList, SectionHeading, SessionNotice, Steps, Unavailable, WalletOptions } from './ui.jsx';
 import { isNotLive } from './lib/api';
-import { GOOGLE_ONLY } from './lib/privy';
+import { GOOGLE_ONLY, preloadPrivy } from './lib/privy';
 import { useMe, useStartKyc, useVault } from './lib/queries';
 import { isFinalTxError, loadChain, useTxCost, useWalletTransaction } from './lib/transactions';
 
@@ -79,6 +79,7 @@ export function ConnectPage() {
   const { tier, session, navigate } = useApp();
   const [chosen, setChosen] = useSaved('connect-chosen', false); // saved: Google sign-in reloads the page
   useEffect(() => { if (chosen && session.status === 'signed-in') { setChosen(false); navigate('/checkout'); } }, [chosen, session.status, navigate, setChosen]);
+  useEffect(() => { preloadPrivy(); }, []); // the Google option needs the Privy SDK, which otherwise mounts after page load
   function choose(name) { setChosen(true); session.connect(name); }
   const usdc = session.me?.usdcBalance;
   return <div className="page connection-page"><Steps active={2} /><div className="connection-layout"><section><div className="wallet-outline"><Wallet size={34} strokeWidth={1.35} /></div><h1>Your account starts<br />with your wallet.</h1><p>One connection for your evaluation, funded account and future USDC payouts.</p><div className="connection-points"><div><Check size={15} /><span>USDC on Solana</span></div><div><Check size={15} /><span>Review every action before signing</span></div><div><Check size={15} /><span>Your identity across every account stage</span></div></div><InlineLink href="#/program">Back to program details</InlineLink></section><section className="surface connect-sheet"><h2>Connect a wallet</h2><p>{GOOGLE_ONLY ? 'Sign in with Google. Props.trade creates your Solana wallet and signs each action you confirm.' : "Pick a Solana wallet, then sign a message to prove it's yours."}</p>{session.status !== 'signed-in' && <SignupReferral />}<WalletOptions session={session} onChoose={choose} /><div className="connect-balance"><DataRow label="USDC balance" value={session.status !== 'signed-in' ? 'Sign in to view' : usdc == null ? 'Unavailable' : `${number(Number(usdc))} USDC`} /><DataRow label="Selected evaluation" value={tier ? `${tier.name} account` : '—'} /><DataRow label="Evaluation fee" value={tier ? `${number(Number(tier.feeUsdc))} USDC` : '—'} /></div><SessionNotice session={session}>{GOOGLE_ONLY ? 'Signing in sends no transaction and costs nothing.' : 'Signing in sends no transaction and costs nothing. You approve every payment separately in your wallet.'}</SessionNotice><div className="connect-privacy"><LockKeyhole size={13} /><span>Wallet connection never requires a recovery phrase.</span></div></section></div></div>;

@@ -5,13 +5,15 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-03-01",
   "observability": { "enabled": true },
+  // Keep-awake ping (src/index.ts scheduled): the container never sleeps.
+  "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
     "APP_ORIGIN": "https://propstrade.pages.dev",
     "PUBLIC_ORIGIN": "https://propstrade-api.penguinpecker1.workers.dev",
     "SOLANA_CLUSTER": "mainnet-beta",
     "ORDER_FEE_USDC": "0.10",
     "ORDER_FEE_BPS": "10",
-    "TRUST_PROXY_HOPS": "2",
+    "TRUST_PROXY_HOPS": "1",
     "PROGRAM_ID": "7qYRWwpmj3j3exVoBUJHzigcWmMN8ruPEdZdZrGzTJ7",
     "GMTRADE_DEPLOY_SLOT": "438769784"
   },
@@ -28,7 +30,9 @@
       "image": "./Dockerfile",
       "image_build_context": "..",
       "max_instances": 2,
-      "instance_type": "standard-1"
+      "instance_type": "standard-1",
+      // Next to the exchange: its services answer from Frankfurt (20-60 ms there, 0.3-1 s from Mumbai, measured 2026-12-24).
+      "constraints": { "regions": ["WEUR"] }
     }
   ],
   "durable_objects": {

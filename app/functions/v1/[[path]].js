@@ -1,5 +1,8 @@
 // Reverse-proxy /v1/* to the Cloudflare Worker backend with edge caching (stale-while-revalidate)
 // for public, cookie-independent GET endpoints so market data, candles, and trades answer from the nearest PoP.
+// The Worker is called through the API service binding (app/wrangler.jsonc): no public hop, and it sees each visitor's
+// own CF-Connecting-IP. A fetch to workers.dev reaches it as one address shared by every visitor (2a06:98c0:3600::103),
+// which put the whole site on one rate-limit bucket and one 10-stream cap.
 const UPSTREAM_ORIGIN = 'https://propstrade-api.penguinpecker1.workers.dev';
 
 /**
@@ -74,7 +77,7 @@ function clientResponseFromCached(cached, cacheState) {
   });
 }
 
-async function fetchUpstream(request, upstreamUrl, stripCookies) {
+async function fetchUpstream(env, request, upstreamUrl, stripCookies) {
   const headers = new Headers(request.headers);
   headers.delete('host');
   if (stripCookies) headers.delete('cookie');
@@ -87,11 +90,11 @@ async function fetchUpstream(request, upstreamUrl, stripCookies) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     init.body = request.body;
   }
-  return fetch(upstreamUrl, init);
+  return env.API ? env.API.fetch(upstreamUrl, init) : fetch(upstreamUrl, init);
 }
 
 export async function onRequest(context) {
-  const { request } = context;
+  const { request, env } = context;
   const incoming = new URL(request.url);
   const upstreamUrl = new URL(incoming.pathname + incoming.search, UPSTREAM_ORIGIN).toString();
 
@@ -114,7 +117,7 @@ export async function onRequest(context) {
       // Stale-while-revalidate: serve immediately and refresh edge cache in the background.
       context.waitUntil((async () => {
         try {
-          const freshRes = await fetchUpstream(request, upstreamUrl, true);
+          const freshRes = await fetchUpstream(env, request, upstreamUrl, true);
           const built = buildEdgeCopy(freshRes, policy);
           if (built) {
             await cache.put(cacheKey, new Response(freshRes.body, {
@@ -131,7 +134,7 @@ export async function onRequest(context) {
       return clientResponseFromCached(cached, 'STALE');
     }
 
-    const upstreamRes = await fetchUpstream(request, upstreamUrl, true);
+    const upstreamRes = await fetchUpstream(env, request, upstreamUrl, true);
     const built = buildEdgeCopy(upstreamRes, policy);
     if (built) {
       const [clientBody, cacheBody] = upstreamRes.body ? upstreamRes.body.tee() : [null, null];
@@ -163,7 +166,7 @@ export async function onRequest(context) {
     });
   }
 
-  const upstreamResponse = await fetchUpstream(request, upstreamUrl, false);
+  const upstreamResponse = await fetchUpstream(env, request, upstreamUrl, false);
   const responseHeaders = new Headers(upstreamResponse.headers);
   if (incoming.pathname !== '/v1/candles' && !responseHeaders.has('cache-control')) {
     responseHeaders.set('cache-control', 'no-store');

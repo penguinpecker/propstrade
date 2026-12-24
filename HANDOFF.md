@@ -39,7 +39,30 @@ also has README.md, SECURITY.md, CONTRIBUTING.md and THIRD-PARTY-NOTICES.md.
 - Demo (practice/evaluation) and real (funded) data live in separate tables (sim_* vs gm_orders/venue_fills/
   program events); keep it that way.
 
-## State on 2026-10-07
+## State on 2026-12-24 (Cloudflare)
+
+- HOSTING MOVED off Railway + Vercel to Cloudflare on 2026-12-14 (redeployed 12-20/21; committed and tuned 12-24). The Railway URLs answer "Application not found". Account e8b5ee21… (`cloudflare/wrangler.jsonc`).
+  - App: Pages project `propstrade`, https://propstrade.pages.dev (direct upload, no git connection).
+    `app/functions/_middleware.js` = geo-block + CSP; `app/functions/v1/[[path]].js` proxies /v1/* to the API Worker
+    through the `API` service binding (`app/wrangler.jsonc`), with a per-data-centre edge cache for public GETs.
+  - API: Worker `propstrade-api` (`cloudflare/`) → ONE container (Durable Object `primary-v3`, standard-1 = ½ vCPU and
+    4 GiB, pinned to western Europe next to the exchange) running Postgres 18 and the server (`cloudflare/Dockerfile`,
+    `entrypoint.sh`). A cron pings /v1/health every 5 minutes, so it never sleeps (≈ 27–32 USD/month always on).
+  - State: Postgres lives in the container. `cloudflare/sync-state.mjs` keeps gzip snapshots in D1
+    `propstrade-state-db` (`cloudflare/schema.sql`): the database 15 s after writes (no chart data) and the chart
+    history (candle_windows, to the backfill's depth) hourly, both at shutdown; restored at boot (history in the
+    background); the latest 3 complete snapshots kept per stream. NOT kept: price_bars, so the 1m/3m charts start empty
+    after every container restart (a deploy).
+  - Client address: the Worker sets X-Forwarded-For to CF-Connecting-IP only and the server trusts one hop
+    (TRUST_PROXY_HOPS=1). Before 12-24 every pages.dev visitor arrived as one address (2a06:98c0:3600::103) and shared
+    one 300/min rate limit and the 10-stream cap.
+  - propstrade.vercel.app still serves the app and rewrites /v1 to workers.dev (`app/vercel.json`): its visitors reach
+    the API as Vercel's addresses and share their rate limits. Redirect it to pages.dev or retire it (owner's call).
+  - Worker secrets: ADMIN_API_TOKEN, KYC_AUTHORITY_KEYPAIR, RISK_AUTHORITY_KEYPAIR, RPC_URL, SESSION_SECRET,
+    STATE_BRIDGE_SECRET. Passed through when set, none set yet: RPC_WS_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
+    SENTRY_DSN, HEARTBEAT_URL (keeper alerts go to the log only).
+
+## State on 2026-10-07 (hosting superseded above)
 
 - PUBLIC REPO github.com/penguinpecker/propstrade, main = e27921d (branch protection, secret scanning, Dependabot on).
   This file, learnings.txt and the research JSONs are tracked in this repo since 2026-10-07; records.txt stays local.
@@ -84,7 +107,8 @@ also has README.md, SECURITY.md, CONTRIBUTING.md and THIRD-PARTY-NOTICES.md.
 
 1. Owner: send 1.7 SOL to the operator key `5fWyePMCDoaLnShs7PTX3umcur1zQsDQ4rFB7UZdhCHH`
    (`~/.config/props-trade/operator.json`); create the Alchemy app (PAYG with a spend limit) and put its HTTP URL in
-   Railway `RPC_URL` and the streaming URL in `RPC_WS_URL` (both sealed; unset WS = the indexer silently polls); get the
+   the Worker secrets `RPC_URL` and `RPC_WS_URL` (`npx wrangler secret put` in cloudflare/; unset WS = the indexer
+  silently polls); get the
    exchange's written OK for charging fees on top of their code (BSL 1.1); rotate the Privy app secret.
 2. Operator: back up `keys/props_vault-keypair.json` (the only copy; never deploy `target/deploy/props_vault-keypair.json`,
    which `anchor build` regenerates at random) and the operator key; redeploy the server after the RPC vars; rerun the
@@ -110,12 +134,18 @@ cd app && npx vitest run && node tests/e2e.mjs && node tests/ui-review.mjs && no
 LOCAL_STACK_DATABASE_URL=postgres://…/props_fullstack_test node app/tests/fullstack.e2e.mjs   # Chrome journey
 ```
 
-Deploy recipe (Props.trade pushes and deploys without asking once tests pass; batch deploys): `git archive HEAD`
-into a scratch folder → `railway up -d -s server -e production --path-as-root <export>` from the linked repo →
-`vercel link --yes --project propstrade --team penguinpeckers-projects` in the export, delete `.env.local`,
-`vercel deploy --prod --yes` (retry on "fetch failed") → a read-only watcher checks health, API, bundle hash and a
-browser render → log it in `records.txt`. Railway variables: `railway variables --set K=V --skip-deploys` before
-`railway up`.
+Deploy recipe (Cloudflare since 2026-12-14; Props.trade pushes and deploys without asking once tests pass; batch
+deploys), from a clean tree at the commit, with `CLOUDFLARE_ACCOUNT_ID=e8b5ee210f1b2e81a54d5c3be15c1326` when the
+login sees several accounts:
+- API: `colima start --vz-rosetta`, then `cd cloudflare && npx wrangler deploy` (builds the linux/amd64 image; the
+  container gets SIGTERM, writes its final snapshots, and the new one restores them). D1 schema:
+  `npx wrangler d1 execute propstrade-state-db --remote --file schema.sql`. Secrets: `npx wrangler secret put NAME`.
+- App: `cd app && VITE_API_URL=https://propstrade.pages.dev VITE_RPC_URL=https://propstrade.pages.dev/v1/rpc
+  VITE_CLUSTER=mainnet-beta VITE_PROGRAM_ID=7qYRWwpmj3j3exVoBUJHzigcWmMN8ruPEdZdZrGzTJ7
+  VITE_PRIVY_APP_ID=cmudw916m00n60cjpw63m3rx1 npm run build && npx wrangler pages deploy` (app/wrangler.jsonc names the
+  project, dist and the API binding; all five values are public, they ship in the bundle).
+- Then a read-only watcher checks /v1/health, the bundle hash, the rate-limit identity and a browser render; log it in
+  `records.txt`. Retired (before 12-14): `railway up` + `vercel deploy --prod` from a `git archive HEAD` export.
 
 Rules that came from pain:
 - At most two LiteSVM fuzz processes at a time and never beside a validator (≈ 200 MB per seed; a run took the
@@ -139,8 +169,8 @@ Rules that came from pain:
 - Keeper never sends `close_empty_position` (≈ 0.026 SOL rent per empty position stays locked); the exchange's
   UserHeader rent (≈ 0.0045 SOL per funded account) has no close instruction.
 - Black-swan scenario 8 (a malicious exchange upgrade mid-crash) was not built.
-- `app/vercel.json` names the Railway API origin (public repo): the edge geo-filter can be bypassed; KYC residence is the
-  binding gate.
+- The API's workers.dev origin is public (`app/vercel.json`, `cloudflare/wrangler.jsonc`): the edge geo-filter can be
+  bypassed; KYC residence is the binding gate.
 - The CSP blocks `explorer-api.walletconnect.com` (console noise from the wallet library; harmless).
 - Known flaky tests: `marketdata 'live: routes…'` (live data, even UTC hours), and `marketdata.test.ts` 'candle history:
   a restarted process…' hung twice on a docker Postgres (passes alone).
