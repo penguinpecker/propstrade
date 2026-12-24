@@ -1413,10 +1413,14 @@ Pinocchio evaluated (2026-09-23; measured in a scratch copy, 59/59 LiteSVM tests
            ping, keep the server under 5 USD a month)
 - Measured (GraphQL containersMetricsAdaptiveGroups, instance in mad01, 12-24 08:00-19:00 UTC): 0.87-1.01 GiB used at
   most per hour (Postgres + server + sync jobs, slowly rising over the day), ~200 CPU-seconds an hour (~6 % of one vCPU).
-  standard-1 paid for 4 GiB every hour: ≈ 0.04 USD an hour awake. Now vcpu 0.5, memory_mib 1536, disk_mb 4000: ≈ 0.015
-  an hour (memory and disk are billed on what is provisioned, CPU on use only). The rollout refuses a custom size with
-  less than 3 GiB per vCPU (VALIDATE_INPUT, after the image upload): 1 vCPU with 1.5 GiB was refused. If it ever runs
-  out of memory: 2048 (vcpu ≤ 0.66).
+  standard-1 paid for 4 GiB every hour: ≈ 0.04 USD an hour awake. Now vcpu 1, memory_mib 3072, disk_mb 4000: ≈ 0.03 an
+  hour (memory and disk are billed on what is provisioned, CPU on use only, so the extra CPU costs nothing idle).
+  The rollout refused, with VALIDATE_INPUT after the image upload and the new Worker version already live, 1 vCPU with
+  1.5 GiB ("at least 3 GiB of memory for each of the first 4 vCPUs") and ½ vCPU with 1.5 GiB ("Custom instance types
+  must have 1 vCPU or more"): on the default scheduling policy the smallest custom size is 1 vCPU / 3 GiB. basic (1 GiB)
+  is too tight: 600 MiB right after boot, 870 MiB 30 min later, 1010 MiB after 10 h; disk use 0.8 GB. Smaller needs the
+  durable_object policy: a new application and Durable Object class, the Container class helpers rewritten, and no
+  placement constraints (a Durable Object location hint instead).
 - Before the ping (12-21..23) the container was still awake 10-19 h a day (containersUsageAdaptiveGroups allocated
   memory) with only a few requests in most hours: @cloudflare/containers counts a request as in flight until its
   response body ends (containerFetch pipes the body, then decrementInflight) and never sleeps while one is, so every
