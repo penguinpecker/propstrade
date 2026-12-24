@@ -4,17 +4,38 @@ import { ArrowRight, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, HelpCircl
 import { MARKET_TABS, WATCHLIST_MAX, dateTime, explorerAddress, explorerTx, freshnessLabel, isCurrent, marketPrice, percent, pickMarkets, rates, shortAddress, stageRestriction, tierRules, toggleWatchlist, usd, validWatchlist } from './data.js';
 import { Badge, Brand, Button, DataRow, Dialog, Empty, FreshnessBadge, FullAddress, IconButton, InlineLink, MarketIcon, Notice, PageHeading, Pending, RuleList, SessionNotice, Tabs, Unavailable, WalletOptions, WatchlistStar } from './ui.jsx';
 import Trading from './Trading.jsx';
-import { AccountsPage, AccountPage, PerformancePage, ActivityPage, MarketsPage } from './Workspace.jsx';
-import { FundingPage, ProgramPage, ConnectPage, CheckoutPage, PaymentPage, ResultPage, ActivationPage } from './Onboarding.jsx';
-import { PayoutsPage, PayoutReview, PayoutReceipt, VaultPage, SettingsPage } from './Money.jsx';
-import { SearchPage } from './Search.jsx';
 import { ReferralsPage, SignupReferral, useReferralSignIn } from './Referrals.jsx';
 import { env } from './lib/env';
 import { applyStreamEvent, keys, useAccounts, useConfig, useMarkets, useNotifications, useOrderFee, useReadNotifications } from './lib/queries';
 import { feeRate, feeRateLabel } from './lib/pnl';
-import { GOOGLE_ONLY } from './lib/privy';
+import { GOOGLE_ONLY, preloadPrivy } from './lib/privy';
 import { useSession } from './lib/session';
 import { useStream } from './lib/stream';
+
+// Non-terminal routes load on demand so the initial trading workspace bundle stays lean.
+const lazyNamed = (load, name) => lazy(() => load().then(m => ({ default: m[name] })));
+const loadWorkspace = () => import('./Workspace.jsx');
+const loadOnboarding = () => import('./Onboarding.jsx');
+const loadMoney = () => import('./Money.jsx');
+const loadSearch = () => import('./Search.jsx');
+const AccountsPage = lazyNamed(loadWorkspace, 'AccountsPage');
+const AccountPage = lazyNamed(loadWorkspace, 'AccountPage');
+const PerformancePage = lazyNamed(loadWorkspace, 'PerformancePage');
+const ActivityPage = lazyNamed(loadWorkspace, 'ActivityPage');
+const MarketsPage = lazyNamed(loadWorkspace, 'MarketsPage');
+const FundingPage = lazyNamed(loadOnboarding, 'FundingPage');
+const ProgramPage = lazyNamed(loadOnboarding, 'ProgramPage');
+const ConnectPage = lazyNamed(loadOnboarding, 'ConnectPage');
+const CheckoutPage = lazyNamed(loadOnboarding, 'CheckoutPage');
+const PaymentPage = lazyNamed(loadOnboarding, 'PaymentPage');
+const ResultPage = lazyNamed(loadOnboarding, 'ResultPage');
+const ActivationPage = lazyNamed(loadOnboarding, 'ActivationPage');
+const PayoutsPage = lazyNamed(loadMoney, 'PayoutsPage');
+const PayoutReview = lazyNamed(loadMoney, 'PayoutReview');
+const PayoutReceipt = lazyNamed(loadMoney, 'PayoutReceipt');
+const VaultPage = lazyNamed(loadMoney, 'VaultPage');
+const SettingsPage = lazyNamed(loadMoney, 'SettingsPage');
+const SearchPage = lazyNamed(loadSearch, 'SearchPage');
 
 // The screen index is a design artefact: dev builds only, so production bundles never contain it.
 const ScreenIndex = import.meta.env.DEV ? lazy(() => import('./ScreenIndex.jsx')) : null;
@@ -152,8 +173,8 @@ export default function App() {
 
   return <AppContext.Provider value={value}><div className="app-shell">
     <a className="skip-link" href="#main" onClick={e => { e.preventDefault(); document.getElementById("main").focus(); }}>Skip to content</a>
-    <header className="app-header"><Brand /><nav className={mobileNav ? 'main-nav mobile-open' : 'main-nav'} aria-label="Main navigation">{navItems.map(([label, href]) => <a key={label} href={`#${href}`} className={currentSection === label ? 'active' : ''} onClick={() => setMobileNav(false)}>{label}</a>)}<button className="nav-extra" onClick={() => { setMobileNav(false); setModal('markets'); }}><Search size={14} /> Search markets</button><a className="nav-extra" href="#/get-funded" onClick={() => setMobileNav(false)}>Get funded <ArrowUpRight size={14} /></a><button className="nav-extra" onClick={() => setModal('rules')}><BookOpen size={14} /> Rules</button><button className="nav-extra" onClick={() => setModal('help')}><HelpCircle size={14} /> Help</button></nav><div className="header-end"><button className="search-trigger" onClick={() => setModal('markets')}><Search size={15} /><span>Search markets</span><kbd>⌘ K</kbd></button><a className="funding-link" href="#/get-funded">Get funded <ArrowUpRight size={14} /></a><span className="header-rule" /><IconButton className="theme-toggle" icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} /><span className="notifications-bell"><IconButton icon={Bell} label={bellLabel} onClick={() => setModal('notifications')} />{unread > 0 && <span className="unread-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</span><button className="wallet-button" onClick={() => setModal('wallet')}><span className="wallet-avatar"><Wallet size={13} /></span><span>{signedIn ? shortAddress(session.me.wallet) : session.status === 'connecting' ? 'Connecting…' : session.address ? 'Sign in' : 'Connect wallet'}</span><ChevronDown size={13} /></button><IconButton className="mobile-menu" icon={mobileNav ? X : Menu} label="Toggle navigation" aria-expanded={mobileNav} onClick={() => setMobileNav(!mobileNav)} /></div></header>
-    <main id="main" tabIndex="-1" className={path.startsWith('/trade') ? 'terminal-main' : ''}>{page}</main>
+    <header className="app-header"><Brand /><nav className={mobileNav ? 'main-nav mobile-open' : 'main-nav'} aria-label="Main navigation">{navItems.map(([label, href]) => <a key={label} href={`#${href}`} className={currentSection === label ? 'active' : ''} onClick={() => setMobileNav(false)}>{label}</a>)}<button className="nav-extra" onClick={() => { setMobileNav(false); setModal('markets'); }}><Search size={14} /> Search markets</button><a className="nav-extra" href="#/get-funded" onClick={() => setMobileNav(false)}>Get funded <ArrowUpRight size={14} /></a><button className="nav-extra" onClick={() => setModal('rules')}><BookOpen size={14} /> Rules</button><button className="nav-extra" onClick={() => setModal('help')}><HelpCircle size={14} /> Help</button></nav><div className="header-end"><button className="search-trigger" onClick={() => setModal('markets')}><Search size={15} /><span>Search markets</span><kbd>⌘ K</kbd></button><a className="funding-link" href="#/get-funded">Get funded <ArrowUpRight size={14} /></a><span className="header-rule" /><IconButton className="theme-toggle" icon={theme === 'dark' ? Sun : Moon} label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} /><span className="notifications-bell"><IconButton icon={Bell} label={bellLabel} onClick={() => setModal('notifications')} />{unread > 0 && <span className="unread-count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</span><button className="wallet-button" onPointerEnter={preloadPrivy} onFocus={preloadPrivy} onClick={() => { preloadPrivy(); setModal('wallet'); }}><span className="wallet-avatar"><Wallet size={13} /></span><span>{signedIn ? shortAddress(session.me.wallet) : session.status === 'connecting' ? 'Connecting…' : session.address ? 'Sign in' : 'Connect wallet'}</span><ChevronDown size={13} /></button><IconButton className="mobile-menu" icon={mobileNav ? X : Menu} label="Toggle navigation" aria-expanded={mobileNav} onClick={() => setMobileNav(!mobileNav)} /></div></header>
+    <main id="main" tabIndex="-1" className={path.startsWith('/trade') ? 'terminal-main' : ''}><Suspense fallback={<div className="page"><Pending>Loading…</Pending></div>}>{page}</Suspense></main>
     <footer className="app-footer"><div><span className={`connection-dot ${live ? '' : 'offline'}`} /><span role="status">{STREAM_LABELS[streamStatus]}</span></div><div>{ScreenIndex && <a href="#/screens"><LayoutGrid size={12} /> Screen index</a>}<button onClick={() => setModal('rules')}>Rules</button><button onClick={() => setModal('help')}><HelpCircle size={13} /> Help</button><a href="/third-party-notices.txt" target="_blank" rel="noreferrer">Third-party notices</a><span className="network-label">{NETWORK_LABEL} <span className="solana-lines" aria-hidden="true"><i /><i /><i /></span></span></div></footer>
   </div>
   {toast && <div className="toast" role="status" key={toast.key}><span className="toast-check">{toast.tone === 'info' ? <Info size={16} /> : <Check size={16} />}</span><div><strong>{toast.message}</strong>{toast.detail && <p>{toast.detail}</p>}</div><IconButton icon={X} label="Dismiss notification" onClick={() => setToast(null)} /></div>}
@@ -229,6 +250,7 @@ function RecordDialog({ record, onClose }) {
 }
 
 function WalletDialog({ session, onClose, navigate, notify }) {
+  useEffect(() => { preloadPrivy(); }, []);
   const signedIn = session.status === 'signed-in';
   const usdc = session.me?.usdcBalance;
   async function disconnect() { await session.disconnect(); onClose(); notify('Wallet disconnected'); }

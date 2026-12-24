@@ -132,7 +132,7 @@ export default function Trading() {
     warmed.current = interval;
     for (const other of favorites.filter(s => s !== symbol).slice(0, 4)) client.query(candlesOptions(other, interval)).catch(() => {});
   }, [candles.isSuccess, candles.isFetching, interval]);
-  const marketTrades = useMarketTrades(market?.symbol ?? '');
+  const marketTrades = useMarketTrades(symbol);
   const lev = Math.min(ticket.leverage, market ? sideMaxLeverage(market, side) : ticket.leverage);
   const quoteSize = useDebounced(Number(size) > 0 ? Number(size).toFixed(2) : null, 300);
   const quoteCollateral = useDebounced(Number(size) > 0 ? marginFor(Number(size), lev) : '', 300);

@@ -69,7 +69,37 @@ export const meOptions = queryOptions({
 });
 export const useMe = () => useQuery(meOptions);
 
-export const useMarkets = () => useQuery({ queryKey: keys.markets, queryFn: api.markets });
+const MARKETS_SNAPSHOT_KEY = 'props.markets.v1';
+const MARKETS_SNAPSHOT_MAX_AGE_MS = 10 * 60_000;
+
+function readMarketsSnapshot(): { at: number; markets: Market[] } | null {
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(MARKETS_SNAPSHOT_KEY) ?? 'null') as { at?: unknown; markets?: unknown } | null;
+    if (!raw || typeof raw.at !== 'number' || Date.now() - raw.at < 0 || Date.now() - raw.at > MARKETS_SNAPSHOT_MAX_AGE_MS) return null;
+    if (!Array.isArray(raw.markets) || raw.markets.length === 0) return null;
+    return { at: raw.at, markets: raw.markets as Market[] };
+  } catch {
+    return null;
+  }
+}
+
+function writeMarketsSnapshot(markets: Market[]) {
+  if (!markets.length) return;
+  try {
+    globalThis.localStorage?.setItem(MARKETS_SNAPSHOT_KEY, JSON.stringify({ at: Date.now(), markets }));
+  } catch { /* private mode or quota full */ }
+}
+
+export const useMarkets = () => {
+  let saved: ReturnType<typeof readMarketsSnapshot> | undefined;
+  const snapshot = () => (saved === undefined ? (saved = readMarketsSnapshot()) : saved);
+  return useQuery({
+    queryKey: keys.markets,
+    queryFn: async () => { const list = await api.markets(); writeMarketsSnapshot(list); return list; },
+    initialData: () => snapshot()?.markets,
+    initialDataUpdatedAt: () => snapshot()?.at,
+  });
+};
 export const useMarket = (symbol: string) => useQuery({ queryKey: keys.market(symbol), queryFn: () => api.market(symbol) });
 export const useMarketTrades = (symbol: string) =>
   useQuery({ queryKey: keys.marketTrades(symbol), queryFn: () => api.marketTrades(symbol), enabled: symbol !== '', refetchInterval: 10_000 });
@@ -225,8 +255,17 @@ export function applyStreamEvent(client: QueryClient, event: StreamEvent) {
           : { ...market, price: tick.mid, session: tick.session, updatedAt: tick.ts, freshness: 'live' };
       };
       // One list write per frame, however many ticks it carries: the list's subscribers (the terminal, the watchlist,
-      // the picker) render once per frame, not once per tick.
-      client.setQueryData<Market[]>(keys.markets, list => list && list.map(patch));
+      // the picker) render once per frame, not once per tick — and skip writing altogether when nothing in this frame changed.
+      client.setQueryData<Market[]>(keys.markets, list => {
+        if (!list) return list;
+        let changed = false;
+        const next = list.map(market => {
+          const updated = patch(market);
+          if (updated !== market) changed = true;
+          return updated;
+        });
+        return changed ? next : list;
+      });
       // A single market's row exists only where one was loaded (['market', symbol], not its trades).
       for (const [queryKey, market] of client.getQueriesData<Market>({ queryKey: ['market'] })) {
         const next = queryKey.length === 2 && market ? patch(market) : market;

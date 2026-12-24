@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/v1/:path*",
-      "destination": "https://server-production-56d7.up.railway.app/v1/:path*"
+      "destination": "https://propstrade-api.penguinpecker1.workers.dev/v1/:path*"
     },
     {
       "source": "/(.*)",

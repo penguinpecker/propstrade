@@ -1,4 +1,4 @@
-import { createContext, createElement, lazy, Suspense, useContext, useState, type ReactNode } from 'react';
+import { createContext, createElement, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { VersionedTransaction } from '@solana/web3.js';
 
 const appId = import.meta.env.VITE_PRIVY_APP_ID || null;
@@ -29,11 +29,58 @@ const Context = createContext<PrivyWallet | null>(null);
 /** null until the Privy SDK has loaded, and always in a build without VITE_PRIVY_APP_ID (browser wallets only). */
 export const usePrivyWallet = () => useContext(Context);
 
-// The Privy SDK is large, so it loads after the app has rendered. It sits beside the app, not around it, so nothing remounts.
-const Bridge = lazy(() => import('./privy-bridge'));
+// The Privy SDK is large (~50 chunks), so it loads after the trading terminal has painted and fetched its data —
+// unless returning from Google OAuth, resuming a saved Privy session, or triggered early when the user reaches for Connect.
+const loadBridge = () => import('./privy-bridge');
+const Bridge = lazy(loadBridge);
+
+const listeners = new Set<() => void>();
+let mountRequested = false;
+
+/** Start downloading and mounting the Privy SDK immediately (called when hovering/clicking Connect wallet). */
+export function preloadPrivy() {
+  if (!appId) return;
+  mountRequested = true;
+  void loadBridge().catch(() => {});
+  for (const fn of listeners) fn();
+}
+
+function shouldMountImmediately(): boolean {
+  if (mountRequested) return true;
+  try {
+    if (/[?&](?:privy_oauth_|code=)/.test(location.search)) return true;
+    if (localStorage.getItem('privy:token') || localStorage.getItem('privy:refresh_token')) return true;
+  } catch { /* private mode */ }
+  return false;
+}
 
 export function WithPrivy({ children }: { children: ReactNode }) {
   const [wallet, setWallet] = useState<PrivyWallet | null>(null);
+  const [readyToMount, setReadyToMount] = useState(() => !appId || shouldMountImmediately());
+
+  useEffect(() => {
+    if (!appId || readyToMount) return;
+    const mount = () => setReadyToMount(true);
+    listeners.add(mount);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let idleId: number | undefined;
+    const schedule = () => {
+      if (typeof requestIdleCallback === 'function') {
+        idleId = requestIdleCallback(() => { timer = setTimeout(mount, 400); }, { timeout: 2200 });
+      } else {
+        timer = setTimeout(mount, 1800);
+      }
+    };
+    if (document.readyState === 'complete') schedule();
+    else window.addEventListener('load', schedule, { once: true });
+    return () => {
+      listeners.delete(mount);
+      window.removeEventListener('load', schedule);
+      clearTimeout(timer);
+      if (idleId !== undefined && typeof cancelIdleCallback === 'function') cancelIdleCallback(idleId);
+    };
+  }, [readyToMount]);
+
   return createElement(Context.Provider, { value: wallet }, children,
-    appId && createElement(Suspense, { fallback: null }, createElement(Bridge, { appId, onChange: setWallet })));
+    appId && readyToMount && createElement(Suspense, { fallback: null }, createElement(Bridge, { appId, onChange: setWallet })));
 }

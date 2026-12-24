@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "include": ["/*"],
+  "exclude": [
+    "/assets/*",
+    "/fonts/*",
+    "/brand/*",
+    "/licenses/*",
+    "/third-party-notices.txt",
+    "/third-party-licenses.txt"
+  ]
+}

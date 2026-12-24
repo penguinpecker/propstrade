@@ -1,0 +1,48 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "propstrade-api",
+  "account_id": "e8b5ee210f1b2e81a54d5c3be15c1326",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-03-01",
+  "observability": { "enabled": true },
+  "vars": {
+    "APP_ORIGIN": "https://propstrade.pages.dev",
+    "PUBLIC_ORIGIN": "https://propstrade-api.penguinpecker1.workers.dev",
+    "SOLANA_CLUSTER": "mainnet-beta",
+    "ORDER_FEE_USDC": "0.10",
+    "ORDER_FEE_BPS": "10",
+    "TRUST_PROXY_HOPS": "2",
+    "PROGRAM_ID": "7qYRWwpmj3j3exVoBUJHzigcWmMN8ruPEdZdZrGzTJ7",
+    "GMTRADE_DEPLOY_SLOT": "438769784"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "propstrade-state-db",
+      "database_id": "b8e17827-8ef0-4853-8be5-db826662a318"
+    }
+  ],
+  "containers": [
+    {
+      "class_name": "PropstradeContainer",
+      "image": "./Dockerfile",
+      "image_build_context": "..",
+      "max_instances": 2,
+      "instance_type": "standard-1"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PROPSTRADE_CONTAINER",
+        "class_name": "PropstradeContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["PropstradeContainer"]
+    }
+  ]
+}
