@@ -46,12 +46,14 @@ also has README.md, SECURITY.md, CONTRIBUTING.md and THIRD-PARTY-NOTICES.md.
     `app/functions/_middleware.js` = geo-block + CSP; `app/functions/v1/[[path]].js` proxies /v1/* to the API Worker
     through the `API` service binding (`app/wrangler.jsonc`), with a per-data-centre edge cache for public GETs.
   - API: Worker `propstrade-api` (`cloudflare/`) → ONE container (Durable Object `primary-v3`, a custom size of 1 vCPU,
-    3 GiB and 4 GB of disk since 2026-12-25, the smallest custom size its scheduling policy allows, pinned to western Europe next to the exchange, instance in mad01) running Postgres 18 and the server (`cloudflare/Dockerfile`,
+    3 GiB and 4 GB of disk since 2026-12-25, the smallest custom size its scheduling policy allows, pinned to western Europe next to the exchange, instance in mad06) running Postgres 18 and the server (`cloudflare/Dockerfile`,
     `entrypoint.sh`). It sleeps once no request has been in flight for 15 minutes and the next request wakes it; an open
     live stream counts as a request in flight, so the app closes its stream while its tab is hidden (before that, open
-    tabs kept it awake 10–16 h a day). Asleep, the keeper, sim and chain loops stop: practice TP/SL fire late. Billed
-    only while awake, on top of the 5 USD Workers Paid plan: ≈ 1.4 USD/month at 2 h a day, ≈ 3.1 at 4 h, ≈ 5 at 6 h, ≈ 22
-    always on. FUNDED ACCOUNTS NEED IT AWAKE: bring back a keep-awake cron (removed 2026-12-25, see git history) before they go live.
+    tabs kept it awake 10–19 h a day). Asleep, the keeper, sim and chain loops stop: practice TP/SL fire late. Billed
+    only while awake, on top of the 5 USD Workers Paid plan: ≈ 1.4 USD/month at 2 h a day, ≈ 3.1 at 4 h, ≈ 5 at 6 h, ≈ 23
+    always on. Waking took ≈ 20–30 s on ½ vCPU (12-24; not yet timed from sleep on 1 vCPU); a request during it can fail
+    once and the app retries. An uptime monitor on /v1/health would keep it awake (≈ 23 USD/month), and the keeper
+    heartbeat (HEARTBEAT_URL) goes quiet while it sleeps. FUNDED ACCOUNTS NEED IT AWAKE: bring back a keep-awake cron (removed 2026-12-25, see git history) before they go live.
   - State: Postgres lives in the container. `cloudflare/sync-state.mjs` keeps gzip snapshots in D1
     `propstrade-state-db` (`cloudflare/schema.sql`): the database 15 s after writes (no chart data) and the chart
     history (candle_windows, to the backfill's depth) hourly, both at shutdown; restored at boot (history in the

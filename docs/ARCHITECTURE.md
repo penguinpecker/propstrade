@@ -865,7 +865,8 @@ Containers and D1 need):
   is same-origin, the `__Host-` session cookie flows and no api subdomain is needed; it caches public GETs per data
   centre.
 - API: Worker `propstrade-api` (`cloudflare/`) runs ONE container (1 vCPU, 3 GiB) holding Postgres 18 and
-  the server, pinned to western Europe; it sleeps 15 minutes after its last request and the next one wakes it. Server settings are vars in
+  the server, pinned to western Europe; it sleeps 15 minutes after its last request ends (an open live stream
+  counts) and the next one wakes it. Server settings are vars in
   `cloudflare/wrangler.jsonc`: `APP_ORIGIN=https://propstrade.pages.dev` (Sign-In With Solana uses its host) and
   `TRUST_PROXY_HOPS=1` (the Worker sets `X-Forwarded-For` to the visitor's `CF-Connecting-IP` only). Secrets:
   `npx wrangler secret put NAME` in `cloudflare/`. State: gzip snapshots in D1 (see HANDOFF.md).
@@ -882,5 +883,5 @@ Containers and D1 need):
 - Custom domain (not set up yet): add it to the Pages project (Custom domains); set `APP_ORIGIN` in
   `cloudflare/wrangler.jsonc` to the new origin and redeploy the Worker; rebuild and redeploy the app with
   `VITE_API_URL` and `VITE_RPC_URL` on the new origin; add the new origin to the Privy app's allowed domains.
-- Cost: Workers Paid $5/month; the always-on container adds about $28-31/month (4 GiB memory billed every hour it runs
-  after 25 GiB-hours included; CPU billed on active use only; 8 GB disk).
+- Cost: Workers Paid $5/month; the container adds its memory (3 GiB) and disk (4 GB) for every hour it is awake, after
+  25 GiB-hours and 200 GB-hours included, and CPU on active use only: about $3/month awake 4 h a day, $23 always on.

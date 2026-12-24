@@ -31,7 +31,7 @@ beforeEach(() => {
   events = [];
   close = openStream('https://api.test/v1/stream', e => events.push(e), s => statuses.push(s));
 });
-afterEach(() => { close(); vi.useRealTimers(); });
+afterEach(() => { close(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('openStream', () => {
   it('opens with credentials and reports connected', () => {
@@ -110,6 +110,5 @@ describe('openStream', () => {
     expect(latest()).not.toBe(first);
     latest().open();
     expect(statuses.slice(-3)).toEqual(['connected', 'reconnecting', 'connected']);
-    vi.unstubAllGlobals();
   });
 });
