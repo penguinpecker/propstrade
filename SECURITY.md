@@ -15,7 +15,7 @@ There is no bug bounty programme at this time.
 ## Scope
 
 - `programs/props_vault` and `programs-p/props_vault_p` (the vault program; not yet deployed to mainnet)
-- `server/` (API, indexer, keeper) and `app/` (the web app) as deployed at https://propstrade.vercel.app
+- `server/` (API, indexer, keeper) and `app/` (the web app) as deployed at https://propstrade.pages.dev
 - `packages/*` and `scripts/admin/*`
 
 Out of scope: the exchange's own programs and services, third-party wallets, and denial-of-service against the

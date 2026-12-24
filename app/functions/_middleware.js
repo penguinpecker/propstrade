@@ -1,4 +1,4 @@
-// Cloudflare Pages middleware: mirrors app/middleware.js (geo-block + CSP) and app/vercel.json security headers.
+// Cloudflare Pages middleware: geo-block, then the Content-Security-Policy and security headers on the app's pages.
 // First filter only: the binding gate is the country on the KYC record.
 const BLOCKED_COUNTRIES = new Set(['US', 'PR', 'GU', 'VI', 'AS', 'MP', 'UM', 'CU', 'IR', 'KP', 'SY']);
 const BLOCKED_REGIONS = new Set(['UA-43', 'UA-40', 'UA-14', 'UA-09']);

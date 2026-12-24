@@ -1,5 +1,5 @@
 // Where funded accounts are not available (spec §1 Geo). The KYC residence is the binding gate: the edge middleware
-// (app/middleware.js) is a first filter only, and nothing checks location before an evaluation is bought.
+// (app/functions/_middleware.js) is a first filter only, and nothing checks location before an evaluation is bought.
 import { z } from 'zod';
 
 /**

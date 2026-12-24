@@ -1,5 +1,5 @@
 // Browser check of the production build (npm run test:e2e) against the test stub API + RPC (tests/stub.mjs), served with the
-// Content-Security-Policy the Vercel middleware sends, so a console error from anything the policy blocks fails the check.
+// Content-Security-Policy the Pages middleware sends, so a console error from anything the policy blocks fails the check.
 // 1. Renders every route at 1920x1080 and 390x844, signed in, in both themes (and signed out once), and fails on console
 //    errors, horizontal overflow or missing landmarks.
 // 2. Drives wallet connect + Sign-In With Solana, account switch, expiry, rejection, disconnect, wrong network, no wallet.
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { orderFee } from '@props/sdk';
 import { build, preview } from 'vite';
-import { contentSecurityPolicy } from '../middleware.js';
+import { onRequest } from '../functions/_middleware.js';
 import { MAINNET_GENESIS, PROGRAM_ID, startStub } from './stub.mjs';
 import { exposeSigner, installTestWallet, testKeys } from './wallet.mjs';
 
@@ -36,7 +36,11 @@ const short = address => `${address.slice(0, 4)}…${address.slice(-4)}`;
 // ---------- build + serve the app against the stub ----------
 Object.assign(process.env, { VITE_API_URL: stub.url, VITE_RPC_URL: `${stub.url}/rpc`, VITE_CLUSTER: 'mainnet-beta', VITE_PROGRAM_ID: PROGRAM_ID });
 await build({ root: appDir, logLevel: 'error', build: { outDir, emptyOutDir: true } });
-const csp = contentSecurityPolicy(process.env);
+// The Pages middleware's policy. In production the API and the RPC relay are on the page's own origin (the /v1 proxy);
+// here they are the stub's, so connect-src adds it and the websocket @solana/web3.js derives from the RPC URL (one port
+// up when the URL names one).
+const pagesCsp = (await onRequest({ request: { url: 'http://127.0.0.1:4198/' }, next: async () => new Response('') })).headers.get('content-security-policy');
+const csp = pagesCsp.replace('connect-src ', `connect-src ${stub.url} ws://127.0.0.1:${Number(new URL(stub.url).port) + 1} `);
 const site = await preview({ root: appDir, logLevel: 'error', build: { outDir }, preview: { host: '127.0.0.1', port: 4198, headers: { 'content-security-policy': csp } } });
 const siteUrl = site.resolvedUrls.local[0].replace(/\/$/, '');
 

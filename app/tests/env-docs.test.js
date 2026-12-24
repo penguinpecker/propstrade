@@ -1,5 +1,5 @@
-// Every environment variable the app reads — inlined by Vite at build time (src/, vite.config.js) or read by the Vercel
-// middleware at request time — is documented in app/.env.example and in the launch runbook, and every documented one
+// Every environment variable the app reads — inlined by Vite at build time (src/, vite.config.js) — is documented in
+// app/.env.example and in the launch runbook, and every documented one
 // is still read. A new variable therefore cannot reach a deploy undocumented, and a removed one cannot linger.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -14,7 +14,7 @@ const envReads = code => [...code.matchAll(/\b(?:import\.meta\.env|process\.env|
 
 const files = [
   ...readdirSync(new URL('app/src/', root), { recursive: true }).filter(f => /\.(jsx?|tsx?)$/.test(f) && !/\.test\./.test(f)).map(f => `app/src/${f}`),
-  'app/middleware.js', 'app/vite.config.js',
+  'app/vite.config.js',
 ];
 const reads = new Set(files.flatMap(f => envReads(read(f))));
 const example = new Set([...read('app/.env.example').matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(m => m[1]));

@@ -41,13 +41,13 @@ also has README.md, SECURITY.md, CONTRIBUTING.md and THIRD-PARTY-NOTICES.md.
 
 ## State on 2026-12-24 (Cloudflare)
 
-- HOSTING MOVED off Railway + Vercel to Cloudflare on 2026-12-14 (redeployed 12-20/21; committed and tuned 12-24). The Railway URLs answer "Application not found". Account e8b5ee21… (`cloudflare/wrangler.jsonc`).
+- HOSTING MOVED off Railway to Cloudflare on 2026-12-14 (redeployed 12-20/21; committed and tuned 12-24); the whole stack runs on Cloudflare. The Railway URLs answer "Application not found". Account e8b5ee21… (`cloudflare/wrangler.jsonc`).
   - App: Pages project `propstrade`, https://propstrade.pages.dev (direct upload, no git connection).
     `app/functions/_middleware.js` = geo-block + CSP; `app/functions/v1/[[path]].js` proxies /v1/* to the API Worker
     through the `API` service binding (`app/wrangler.jsonc`), with a per-data-centre edge cache for public GETs.
   - API: Worker `propstrade-api` (`cloudflare/`) → ONE container (Durable Object `primary-v3`, standard-1 = ½ vCPU and
     4 GiB, pinned to western Europe next to the exchange, instance in mad01) running Postgres 18 and the server (`cloudflare/Dockerfile`,
-    `entrypoint.sh`). A cron pings /v1/health every 5 minutes, so it never sleeps (≈ 27–32 USD/month always on).
+    `entrypoint.sh`). A cron pings /v1/health every 5 minutes, so it never sleeps (≈ 28–31 USD/month always on, on top of the 5 USD Workers Paid plan).
   - State: Postgres lives in the container. `cloudflare/sync-state.mjs` keeps gzip snapshots in D1
     `propstrade-state-db` (`cloudflare/schema.sql`): the database 15 s after writes (no chart data) and the chart
     history (candle_windows, to the backfill's depth) hourly, both at shutdown; restored at boot (history in the
@@ -57,8 +57,6 @@ also has README.md, SECURITY.md, CONTRIBUTING.md and THIRD-PARTY-NOTICES.md.
   - Client address: the Worker sets X-Forwarded-For to CF-Connecting-IP only and the server trusts one hop
     (TRUST_PROXY_HOPS=1). Before 12-24 every pages.dev visitor arrived as one address (2a06:98c0:3600::103) and shared
     one 300/min rate limit and the 10-stream cap.
-  - propstrade.vercel.app still serves the app and rewrites /v1 to workers.dev (`app/vercel.json`): its visitors reach
-    the API as Vercel's addresses and share their rate limits. Redirect it to pages.dev or retire it (owner's call).
   - Worker secrets: ADMIN_API_TOKEN, KYC_AUTHORITY_KEYPAIR, RISK_AUTHORITY_KEYPAIR, RPC_URL, SESSION_SECRET,
     STATE_BRIDGE_SECRET. Passed through when set, none set yet: RPC_WS_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID,
     SENTRY_DSN, HEARTBEAT_URL (keeper alerts go to the log only).
@@ -67,7 +65,7 @@ also has README.md, SECURITY.md, CONTRIBUTING.md and THIRD-PARTY-NOTICES.md.
 
 - PUBLIC REPO github.com/penguinpecker/propstrade, main = e27921d (branch protection, secret scanning, Dependabot on).
   This file, learnings.txt and the research JSONs are tracked in this repo since 2026-10-07; records.txt stays local.
-- LIVE: app on Vercel (propstrade.vercel.app, bundle index-CvTAwEP5.js), server + Postgres on Railway (deployment
+- LIVE: app (bundle index-CvTAwEP5.js), server + Postgres on Railway (deployment
   5dbf5639…, migrations to 0012). Practice trading is fully live with the 0.10 + 0.1 % fee (Railway ORDER_FEE_USDC=0.10,
   ORDER_FEE_BPS=10). Evaluations, funded accounts and payouts show "Evaluations open soon" / "not initialized" until the
   program is deployed. 57 markets (the exchange's USDC-only pools).
@@ -146,7 +144,7 @@ login sees several accounts:
   VITE_PRIVY_APP_ID=cmudw916m00n60cjpw63m3rx1 npm run build && npx wrangler pages deploy` (app/wrangler.jsonc names the
   project, dist and the API binding; all five values are public, they ship in the bundle).
 - Then a read-only watcher checks /v1/health, the bundle hash, the rate-limit identity and a browser render; log it in
-  `records.txt`. Retired (before 12-14): `railway up` + `vercel deploy --prod` from a `git archive HEAD` export.
+  `records.txt`. Retired (before 12-14): `railway up` from a `git archive HEAD` export.
 
 Rules that came from pain:
 - At most two LiteSVM fuzz processes at a time and never beside a validator (≈ 200 MB per seed; a run took the
@@ -170,7 +168,7 @@ Rules that came from pain:
 - Keeper never sends `close_empty_position` (≈ 0.026 SOL rent per empty position stays locked); the exchange's
   UserHeader rent (≈ 0.0045 SOL per funded account) has no close instruction.
 - Black-swan scenario 8 (a malicious exchange upgrade mid-crash) was not built.
-- The API's workers.dev origin is public (`app/vercel.json`, `cloudflare/wrangler.jsonc`): the edge geo-filter can be
+- The API's workers.dev origin is public (`cloudflare/wrangler.jsonc`): the edge geo-filter can be
   bypassed; KYC residence is the binding gate.
 - The CSP blocks `explorer-api.walletconnect.com` (console noise from the wallet library; harmless).
 - Known flaky tests: `marketdata 'live: routes…'` (live data, even UTC hours), and `marketdata.test.ts` 'candle history:

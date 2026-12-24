@@ -10,7 +10,6 @@ test-ledger/
 keys/
 *-keypair.json
 .DS_Store
-.vercel/
 .wrangler/
 .dev.vars*
 coverage/

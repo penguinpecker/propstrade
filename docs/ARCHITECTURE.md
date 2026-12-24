@@ -65,7 +65,7 @@ Definitions used everywhere (UI, engine, program, API):
 ## 2. System overview
 
 ```
- app/ (Vite React, Vercel)  ──HTTPS/SSE──►  server/ (Node 22, Railway, one replica + leader lock)  ──►  Postgres (Railway)
+ app/ (Vite React, CF Pages)  ─HTTPS/SSE─►  server/ (Node 22, CF container, one replica + leader lock)  ──►  Postgres 18 (same container)
       │  wallet-signed txs                        │  marketdata  (GMTrade keeper WS + market-info + candles + subsquid)
       ▼                                           │  sim engine  (practice + evaluation, gmsol-sdk 0.10.0 WASM model)
  Solana mainnet ◄───── risk-authority txs ─────── │  indexer     (props_vault events + GMTrade positions of owner PDAs)
@@ -297,8 +297,12 @@ browser with `packages/sdk`**; the server never holds user keys.
   SSE for live data. Env: `VITE_API_URL`, `VITE_RPC_URL`, `VITE_PROGRAM_ID`, `VITE_CLUSTER`.
 - Replace `data.js` fixtures with API data; keep the formatting helpers.
 - Screen index (`/screens`) and its 4K exports are design artefacts: dev builds only.
-- Edge middleware (`app/middleware.js`, Vercel): 451 page for US and sanctioned countries; every other response gets the
-  Content-Security-Policy (connect-src = the API and RPC origins only).
+- Pages middleware (`app/functions/_middleware.js`): 451 page for US persons and sanctioned countries and regions
+  (from `request.cf` country and `regionCode`), on `/v1` too; `/v1/*` otherwise passes through untouched. Pages get the
+  Content-Security-Policy, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and
+  `Referrer-Policy: strict-origin-when-cross-origin`. connect-src is fixed in the file: `https://propstrade.pages.dev`,
+  `wss://propstrade.pages.dev`, the page's own origin (preview deployments), `https://auth.privy.io`, and
+  `ws://localhost:*` / `http://localhost` for the Android Mobile Wallet Adapter.
 - Every screen's states (loading, empty, stale, pending, failed, uncertain) come from real data.
 
 ## 6. Environments
@@ -307,9 +311,11 @@ browser with `packages/sdk`**; the server never holds user keys.
   Postgres; app against local server. GMTrade keepers do not run locally: fills cannot happen; sync/payout paths are
   tested with patched Position/USDC fixture accounts. `scripts/local-stack.ts` starts all of it (server/README.md), and
   `app/tests/fullstack.e2e.mjs` rehearses the whole trader journey through it in Chrome.
-- **mainnet**: program deployed by the operator keypair (upgrade authority → Squads multisig at handover), server on
-  Railway, app on Vercel, RPC = Alchemy (`RPC_URL` and `RPC_WS_URL`, both required: Alchemy's websocket host differs from its HTTP host; the browser uses the server's `/v1/rpc` relay). Secrets: `RISK_AUTHORITY_KEYPAIR`,
-  `KYC_AUTHORITY_KEYPAIR`, `SESSION_SECRET`, `DATABASE_URL`, `ADMIN_API_TOKEN`, alert vars above.
+- **mainnet**: program deployed by the operator keypair (upgrade authority → Squads multisig at handover), server +
+  Postgres 18 in one Cloudflare container behind the Worker `propstrade-api` (`cloudflare/`), app on Cloudflare Pages
+  (`propstrade`, https://propstrade.pages.dev), RPC = Alchemy (`RPC_URL` and `RPC_WS_URL`, both required: Alchemy's websocket host differs from its HTTP host; the browser uses the server's `/v1/rpc` relay). Secrets (Worker secrets, `npx wrangler secret put NAME` in
+  `cloudflare/`): `RISK_AUTHORITY_KEYPAIR`, `KYC_AUTHORITY_KEYPAIR`, `SESSION_SECRET`, `STATE_BRIDGE_SECRET`,
+  `ADMIN_API_TOKEN`, alert vars above; the Worker sets `DATABASE_URL` itself (Postgres runs in the container).
 
 ## 7. Known limits (state them in product copy where relevant)
 Keeper fills, liquidations and TP/SL triggers are GMTrade's (2–8 s, not guaranteed). Stock/FX positions cannot be
@@ -717,9 +723,11 @@ Launch (round 3, `docs/runbooks/launch.md` is the go-live procedure):
   the Pinocchio build the runbook deploys (`programs-p/props_vault_p`, since 2026-09-24) has no IDL instructions, so
   `anchor idl init` cannot publish one; explorers can be served by the Program Metadata program later.
 - Railway builds with Railpack; `railpack.json` forces the Node provider (the root `Cargo.toml` otherwise makes it a Rust
-  build). Vercel installs with `npm ci` at the repo root (`app/vercel.json`). Node is pinned to 22.x.
-- The app's CSP is built at the edge from the same `VITE_*` variables the build inlined; the Android Mobile Wallet Adapter
-  needs `ws://localhost:*`, `http://localhost`, inline styles and Google Fonts, so those are allowed.
+  build). The app is built locally and uploaded with `npx wrangler pages deploy` (direct upload, no Pages build). Node
+  is pinned to 22.x.
+- The app's CSP is set by the Pages middleware (`app/functions/_middleware.js`), its connect-src fixed in the file (not
+  built from the `VITE_*` variables); the Android Mobile Wallet Adapter needs `ws://localhost:*`, `http://localhost`,
+  inline styles and Google Fonts, so those are allowed.
 - Admin scripts build for a multisig with `--print-for <ADMIN>` once the admin is the Squads vault: simulated with the
   vault as fee payer, then printed as an unsigned base58 legacy transaction for Squads' "Import base58 encoded tx". A
   failing dry run exits 1 and prints nothing to import. There `set-pauses.ts` and `set-params.ts` need every flag or
@@ -848,8 +856,31 @@ at launch, the server's settings with the deploy and the program's at go-live (`
   rate change mid-flight). A local validator cannot make an order leave the book but by a cancel, so fees never become
   due there.
 
-Deployment (2026-09-23): app on Vercel (`propstrade.vercel.app`), server + Postgres 18 on Railway. With no custom domain
-yet, the app's `vercel.json` proxies `/v1/*` to the Railway service (uncached, except `/v1/candles` which the edge
-caches for the seconds the server's `cache-control` allows), so the API is same-origin and the
-`__Host-` session cookie flows; `TRUST_PROXY_HOPS=2`. The browser's Solana RPC is the server's allowlisted relay
-`POST /v1/rpc` (`server/src/routes/rpc.ts`), so no RPC provider key ever ships in the bundle.
+Deployment (Cloudflare since 2026-12-14; the account in `cloudflare/wrangler.jsonc`, on the Workers Paid plan, which
+Containers and D1 need):
+- App: Pages project `propstrade`, direct upload (no git connection), at https://propstrade.pages.dev.
+  `app/wrangler.jsonc` names the project, the output folder `./dist` and the service binding `API` to the Worker
+  `propstrade-api`; it must stay `.jsonc` (Wrangler looks for `wrangler.json`/`wrangler.jsonc` up every parent folder
+  before any `.toml`). `app/functions/v1/[[path]].js` proxies `/v1/*` to the Worker through that binding, so the API
+  is same-origin, the `__Host-` session cookie flows and no api subdomain is needed; it caches public GETs per data
+  centre.
+- API: Worker `propstrade-api` (`cloudflare/`) runs ONE container (standard-1: ½ vCPU, 4 GiB) holding Postgres 18 and
+  the server, pinned to western Europe; a cron pings it every 5 minutes so it never sleeps. Server settings are vars in
+  `cloudflare/wrangler.jsonc`: `APP_ORIGIN=https://propstrade.pages.dev` (Sign-In With Solana uses its host) and
+  `TRUST_PROXY_HOPS=1` (the Worker sets `X-Forwarded-For` to the visitor's `CF-Connecting-IP` only). Secrets:
+  `npx wrangler secret put NAME` in `cloudflare/`. State: gzip snapshots in D1 (see HANDOFF.md).
+- Build and deploy: the five `VITE_*` values are public and go on the build command line; nothing is stored in
+  Cloudflare for the app. API: `colima start --vz-rosetta`, then `cd cloudflare && npx wrangler deploy`. App:
+  `cd app && VITE_API_URL=https://propstrade.pages.dev VITE_RPC_URL=https://propstrade.pages.dev/v1/rpc
+  VITE_CLUSTER=mainnet-beta VITE_PROGRAM_ID=7qYRWwpmj3j3exVoBUJHzigcWmMN8ruPEdZdZrGzTJ7
+  VITE_PRIVY_APP_ID=cmudw916m00n60cjpw63m3rx1 npm run build && npx wrangler pages deploy`. With several Cloudflare
+  accounts on the login, set `CLOUDFLARE_ACCOUNT_ID`.
+- RPC: the browser's Solana RPC is the server's allowlisted relay `POST /v1/rpc` (`server/src/routes/rpc.ts`), so no
+  RPC provider key ever ships in the bundle. To change provider, set the Worker secrets `RPC_URL` / `RPC_WS_URL`
+  (`npx wrangler secret put`), redeploy the API (`npx wrangler deploy`) and check the container restarted; the app
+  needs no change (its `VITE_RPC_URL` is that relay).
+- Custom domain (not set up yet): add it to the Pages project (Custom domains); set `APP_ORIGIN` in
+  `cloudflare/wrangler.jsonc` to the new origin and redeploy the Worker; rebuild and redeploy the app with
+  `VITE_API_URL` and `VITE_RPC_URL` on the new origin; add the new origin to the Privy app's allowed domains.
+- Cost: Workers Paid $5/month; the always-on container adds about $28-31/month (4 GiB memory billed every hour it runs
+  after 25 GiB-hours included; CPU billed on active use only; 8 GB disk).

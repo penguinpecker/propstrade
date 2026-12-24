@@ -1,21 +1,26 @@
 # Runbook: launch Props.trade on Solana mainnet
 
-Audience: the operator who holds the deploy (operator) key and the Railway and Vercel accounts. It takes the repo at a
+Audience: the operator who holds the deploy (operator) key and the Railway and Cloudflare accounts. It takes the repo at a
 release commit to a live, verified, publicly usable deployment, then hands control to a Squads multisig. Do the sections
 in order. Placeholders are `<ANGLE_BRACKETS>`. No key, seed, token or secret ever goes into this repo, a chat, a ticket
 or a log; they are referred to by variable name only.
 
 Every command below was run on 2026-09-23 against a local `solana-test-validator` (the mainnet GMTrade binary and cloned
-mainnet accounts, throwaway keys), with the server started by the exact Railway commands and the app built by the exact
-Vercel commands from a clean copy of the repo. Expected output below is from that rehearsal; addresses and signatures
-differ on mainnet. On 2026-09-24 the deploy switched to the Pinocchio build of the program (`programs-p/props_vault_p`,
+mainnet accounts, throwaway keys), with the server started by the exact Railway commands and the app built from a clean
+copy of the repo (section 7's Cloudflare Pages steps come from the 2026-12-14 deployment instead). Expected output
+below is from that rehearsal; addresses and signatures differ on mainnet.
+On 2026-09-24 the deploy switched to the Pinocchio build of the program (`programs-p/props_vault_p`,
 its `PORTING.md` deliberate difference 5): the order in section 0 and the id check, build, deploy, handover, upgrade
 and cost steps of sections 2–4 and 13–15 changed with it, and the binary's size, rent and hash come from the
 `solana-verify` build in section 3.2 (`<SO_SIZE>`, `<EXECUTABLE_HASH>`), not from that rehearsal.
 
+Since 2026-12-14 the server runs on Cloudflare too (section 7.1). Sections 6, 8 and 10–12 still describe the retired
+Railway server: read `https://api.<DOMAIN>` there as `https://<DOMAIN>` (today `https://propstrade.pages.dev`), and
+Railway variables as the Worker's (vars in `cloudflare/wrangler.jsonc`, secrets with `npx wrangler secret put`).
+
 Contents: [1 Prerequisites](#1-prerequisites) · [2 Keys](#2-keys) · [3 Build](#3-build-and-verify-the-binary) ·
 [4 Deploy](#4-deploy-the-program) · [5 Configure](#5-configure-the-program-everything-stays-paused) ·
-[6 Server](#6-server-on-railway) · [7 App](#7-app-on-vercel) · [8 Verify](#8-post-deploy-verification) ·
+[6 Server](#6-server-on-railway) · [7 App](#7-app-on-cloudflare-pages) · [8 Verify](#8-post-deploy-verification) ·
 [9 Smoke test](#9-small-money-mainnet-smoke-test) · [10 Go live](#10-go-live) · [11 Monitoring](#11-monitoring-and-alerts) ·
 [12 Emergencies](#12-emergency-procedures) · [13 Squads](#13-hand-over-to-squads) · [14 Upgrades](#14-later-upgrades) ·
 [15 Costs](#15-costs) · [16 Variables](#16-environment-variable-reference)
@@ -24,7 +29,7 @@ Contents: [1 Prerequisites](#1-prerequisites) · [2 Keys](#2-keys) · [3 Build](
 
 ```
 build → deploy → initialize (all paused) → authorities → tiers → markets → capital → SOL treasury
-      → server (Railway) → app (Vercel) → verify → smoke test with a tiny tier → restore tiers, real capital
+      → server (Railway) → app (Cloudflare Pages) → verify → smoke test with a tiny tier → restore tiers, real capital
       → unpause → monitor → Squads handover (admin, upgrade authority) last
 ```
 
@@ -49,8 +54,8 @@ build → deploy → initialize (all paused) → authorities → tiers → marke
 
 | What | Needed for | Notes |
 |---|---|---|
-| Domain (`<DOMAIN>`, e.g. `props.trade`) with DNS you control | app at `<DOMAIN>`, API at `api.<DOMAIN>` | The API **must** be a subdomain of the app's domain: the session cookie is SameSite=Lax, so it only flows between same-site origins. A `*.up.railway.app` or `*.vercel.app` address is a different site. |
-| Vercel team on **Pro** | the app | Hobby is non-commercial only. Routing Middleware is included on every plan. |
+| Domain (`<DOMAIN>`, e.g. `props.trade`) with DNS you control | the app and its API, at `https://<DOMAIN>` | Not set up yet: until then both run at `https://propstrade.pages.dev`. The API needs no subdomain: the app's Pages Function proxies `/v1/*` to the API Worker, so the API is same-origin and the `__Host-` session cookie flows (section 7). |
+| Cloudflare account on **Workers Paid** ($5/month) | the app (Pages) and the API (Worker, container, D1) | The account in `cloudflare/wrangler.jsonc`. Required: the API runs in a Container and keeps its state snapshots in D1 (section 7.1). |
 | Railway project (Hobby or Pro) | the server + Postgres | One service, one replica. Pro adds team access and higher limits. |
 | Alchemy app (Solana mainnet), **Pay As You Go** with a spend limit | RPC for server and operator; the browser goes through the server's relay (`/v1/rpc`, section 7) | One app, one API key (`<ALCHEMY_KEY>`): its HTTP URL is `https://solana-mainnet.g.alchemy.com/v2/<ALCHEMY_KEY>` and its websocket URL `wss://solana-mainnet.streaming.alchemy.com/v2/<ALCHEMY_KEY>` (a different host: section 6). Free (30M CU/month, 300 CU/s) covers only the smoke test: the idle server burns ≈ 23M CU/month and a breach burst exceeds 300 CU/s (section 15). Leave the domain and IP allowlists off: the browser never holds the key, and Railway has no fixed egress IP. The public mainnet endpoint refuses browser requests and rate-limits the rest. |
 | Telegram bot | keeper alerts | Create with @BotFather (`TELEGRAM_BOT_TOKEN`), add it to the operators' group, read the group's chat id (`TELEGRAM_CHAT_ID`, negative for groups) from `https://api.telegram.org/bot<TOKEN>/getUpdates` after posting in the group. |
@@ -71,7 +76,7 @@ solana --version           # solana-cli 3.1.14 (Agave)
 anchor --version           # anchor-cli 0.31.1
 solana-verify --version    # solana-verify 0.4.15 (needs Docker for `build`)
 railway --version          # railway 4.x
-vercel --version           # Vercel CLI 56.x
+npx wrangler --version     # wrangler 4.x (run it in cloudflare/, which installs it)
 ```
 
 Check out the release commit and install exactly what the lockfile says:
@@ -449,8 +454,8 @@ the Node provider (without it Railpack sees the root `Cargo.toml` and builds the
    | `RAILPACK_NODE_NPM_INSTALL` | `npm ci` (build-time only: makes Railpack install exactly the lockfile instead of `npm install`) |
    | `ORDER_FEE_USDC`, `ORDER_FEE_BPS` | `0.10`, `10`: the owner's Props fee per order ($0.10 + 10 bps), charged (simulated) on practice and evaluation until the program is live; the code's default is 0 (section 10.1) |
 
-   Leave `PORT` (Railway sets it), `HOST`, `LOG_LEVEL`, `TRUST_PROXY_HOPS` (1 = Railway's edge; set 2 when the API is
-   reached through the app's Vercel rewrite, section 7), `SIM_FILL_DELAY_MS` and `REFERRAL_REWARD_BPS` (1000: referrers
+   Leave `PORT` (Railway sets it), `HOST`, `LOG_LEVEL`, `TRUST_PROXY_HOPS` (1 = Railway's edge; on Cloudflare it is 1
+   too: the API Worker, section 7.1), `SIM_FILL_DELAY_MS` and `REFERRAL_REWARD_BPS` (1000: referrers
    earn 10 % of the Props fee charged on their referees' funded orders) unset unless you mean to change their defaults.
    From the CLI, single-quote reference values and pipe secrets in, so no secret appears in a command line or shell
    history:
@@ -499,34 +504,39 @@ Rehearsal note: the exact install (`npm ci` at the root), pre-deploy and start c
 the repo against a local validator and Postgres; `/v1/health`, `/v1/config`, `/v1/vault` and `/v1/markets` answered as
 above, and the keeper took leadership.
 
-## 7. App on Vercel
+## 7. App on Cloudflare Pages
 
-`app/vercel.json` sets framework Vite, install `cd .. && npm ci --no-audit --no-fund` (the repo root's lockfile: the
-app imports the workspace packages), build `npm run build`, output `dist`, the SPA rewrite and the static security
-headers. `app/middleware.js` runs at the edge on every request: it answers 451 to US persons and sanctioned regions,
-and adds the Content-Security-Policy (below). Node is pinned by `"engines": { "node": "22.x" }` in `app/package.json`.
+Pages project `propstrade`, direct upload (no git connection), at `https://propstrade.pages.dev`. `app/wrangler.jsonc`
+is its config: it names the project, the output folder `./dist` and a service binding `API` to the Worker
+`propstrade-api` (section 7.1); a deploy from it replaces the dashboard's settings. It must stay `.jsonc`: Wrangler
+looks for `wrangler.json` and `wrangler.jsonc` in every parent folder before any `wrangler.toml`. Two Pages Functions
+run in front of the app:
 
-1. Project: dashboard → Add New → Project → this repo. Root Directory `app`; Framework Preset Vite (the other build
-   settings come from `vercel.json`); keep **Include files outside the root directory in the Build Step** enabled
-   (the workspace packages live outside `app`). Or from the repo root: `vercel link --repo`.
+- `app/functions/_middleware.js` answers 451 to US persons and sanctioned countries and regions (from `request.cf`'s
+  `country` and `regionCode`), `/v1` included. On pages it adds the Content-Security-Policy (below),
+  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`;
+  `/v1/*` passes through untouched.
+- `app/functions/v1/[[path]].js` proxies `/v1/*` to the API Worker through the `API` binding, so the API is
+  same-origin with the app: the `__Host-` session cookie flows and no `api.` subdomain is needed. It caches public
+  GETs per data centre.
 
-2. Environment variables for **Production** (Vite inlines them at build time; the middleware reads `VITE_API_URL` and
-   `VITE_RPC_URL` at request time for the CSP, so a change needs a redeploy):
+`app/public/_routes.json` keeps the Functions off the static folders (`/assets`, `/fonts`, `/brand`, the licence
+files); `app/public/_headers` sets their cache headers. Node is pinned by `"engines": { "node": "22.x" }` in
+`app/package.json`.
+
+1. Build variables. All five are public (they ship in the bundle) and go on the build command line (step 2); nothing
+   is stored in Cloudflare for the app:
 
    | Variable | Value |
    |---|---|
-   | `VITE_API_URL` | `https://api.<DOMAIN>` (no trailing slash) |
-   | `VITE_RPC_URL` | `https://api.<DOMAIN>/v1/rpc` (the server's RPC relay, as in section 7.1: the Alchemy key stays in Railway's `RPC_URL` and never reaches the browser) |
+   | `VITE_API_URL` | `https://propstrade.pages.dev` (the app's own origin, no trailing slash: its `/v1` proxy reaches the API) |
+   | `VITE_RPC_URL` | `https://propstrade.pages.dev/v1/rpc` (the server's RPC relay: the Alchemy key stays in the API's `RPC_URL` secret and never reaches the browser) |
    | `VITE_CLUSTER` | `mainnet-beta` |
    | `VITE_PROGRAM_ID` | `7qYRWwpmj3j3exVoBUJHzigcWmMN8ruPEdZdZrGzTJ7` (the app refuses an API that reports another program) |
    | `VITE_PRIVY_APP_ID` | the Privy app id, for the Google wallet (set it on mainnet; see below) |
 
-   ```sh
-   printf '%s' 'https://api.<DOMAIN>' | vercel env add VITE_API_URL production
-   ```
-
    A build without `VITE_API_URL`, or a mainnet build without `VITE_RPC_URL`, fails on purpose. Preview deployments
-   (`*.vercel.app`) are not same-site with `api.<DOMAIN>` and are not the API's `APP_ORIGIN`, so they cannot sign in.
+   (`<HASH>.propstrade.pages.dev`) are not the API's `APP_ORIGIN`, so they cannot sign in.
 
    Google wallet (`VITE_PRIVY_APP_ID`): in the Privy dashboard, enable Google login and set Allowed domains to the
    app's origin (`https://<DOMAIN>`; Google sign-in returns only to an allowed domain, so local work needs
@@ -540,54 +550,61 @@ and adds the Content-Security-Policy (below). Node is pinned by `"engines": { "n
    without the id offers browser wallets, which may add their own instructions and accounts, and 67 bytes is not room
    for that. Such a build needs the address lookup table (`sharedLookupAddresses` in `packages/sdk/src/tx.ts`) first.
 
-3. Domain: `vercel domains add <DOMAIN>` (and `www.<DOMAIN>` redirecting to it), add the DNS records Vercel prints.
+2. Build and deploy from a clean tree at the release commit (with several Cloudflare accounts on the login, set
+   `CLOUDFLARE_ACCOUNT_ID` to the account in `cloudflare/wrangler.jsonc`):
 
-4. Deploy from Git: push the release commit to the production branch (a CLI upload would send the local working
-   directory, key files included, unless they are ignored).
+   ```sh
+   cd app && VITE_API_URL=https://propstrade.pages.dev VITE_RPC_URL=https://propstrade.pages.dev/v1/rpc \
+     VITE_CLUSTER=mainnet-beta VITE_PROGRAM_ID=7qYRWwpmj3j3exVoBUJHzigcWmMN8ruPEdZdZrGzTJ7 \
+     VITE_PRIVY_APP_ID=cmudw916m00n60cjpw63m3rx1 npm run build && npx wrangler pages deploy
+   ```
 
-The Content-Security-Policy the middleware sends (built by `contentSecurityPolicy()` in `app/middleware.js`, tested in
+3. Custom domain (not set up yet): add `<DOMAIN>` to the Pages project (Custom domains); set `APP_ORIGIN` in
+   `cloudflare/wrangler.jsonc` to `https://<DOMAIN>` and redeploy the Worker (section 7.1); rebuild and redeploy the
+   app (step 2) with `VITE_API_URL=https://<DOMAIN>` and `VITE_RPC_URL=https://<DOMAIN>/v1/rpc`; add
+   `https://<DOMAIN>` to the Privy app's allowed domains. Sign-In With Solana uses `APP_ORIGIN`'s host.
+
+The Content-Security-Policy the middleware sends (built by `buildCsp()` in `app/functions/_middleware.js`, tested in
 `app/tests/middleware.test.js`, and enforced during the whole browser suite `npm run test:e2e --workspace @props/app`):
 
 ```
 default-src 'none'; script-src 'self' 'sha256-<theme script>'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
 font-src 'self' https://fonts.gstatic.com; img-src 'self' data:;
-connect-src https://api.<DOMAIN> wss://api.<DOMAIN> ws://localhost:* http://localhost;
-base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+connect-src https://propstrade.pages.dev wss://propstrade.pages.dev <PAGE_ORIGIN> <PAGE_WS_ORIGIN> https://auth.privy.io ws://localhost:* http://localhost;
+frame-src https://auth.privy.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 ```
 
-`connect-src` holds exactly the API and the RPC origins (HTTPS and the websocket `@solana/web3.js` derives; with the
-relay as RPC both are the API's host, so no provider origin appears). The
+`connect-src` is fixed in the file, not built from the `VITE_` variables: `https://propstrade.pages.dev` and its
+websocket (the API and the RPC relay are both under its `/v1`, so no provider origin appears), the origin the page is
+served from and its websocket when that differs (a preview deployment, a custom domain), and `https://auth.privy.io`
+for the Google wallet. An API or RPC origin anywhere else needs `_middleware.js` changed. The
 `localhost` entries, the inline styles and the Google font are what the Solana Mobile Wallet Adapter needs on Android
 (it talks to the wallet app over a local websocket and styles its own dialog); desktop wallets inject through their
-extensions and need nothing. If `index.html`'s inline theme script ever changes, update its hash in `middleware.js`
-(the unit test fails until you do). The Vercel toolbar on preview deployments is blocked by this policy; that is expected.
+extensions and need nothing. If `index.html`'s inline theme script ever changes, update its hash in `_middleware.js`
+(the unit test fails until you do).
 
-Rehearsal note: `vercel build --prod` was run on a clean copy of the repo with the project settings above: it ran the
-install command, built the app, and bundled `app/middleware.js` as an edge function in front of every path.
+### 7.1 Current deployment (no custom domain yet)
 
-### 7.1 Without a custom domain (current deployment)
-
-Until the domain is bought, the app runs at `https://propstrade.vercel.app` and the API at a `*.up.railway.app`
-domain. Those are different sites, so the session cookie would not flow. `app/vercel.json` therefore proxies
-`/v1/*` to the Railway service (uncached except `/v1/candles`, which the edge caches for the seconds the server's
-`cache-control` allows: `x-vercel-enable-rewrite-caching: 0` elsewhere and the project's external rewrite
-caching off), which makes the API same-origin with the app:
+The app and the API both answer at `https://propstrade.pages.dev`. The API is the Worker `propstrade-api`
+(`cloudflare/`): it runs one container (standard-1: ½ vCPU, 4 GiB) holding Postgres 18 and the server, pinned to
+western Europe, and a cron pings it every 5 minutes so it never sleeps. The server's settings are `vars` in
+`cloudflare/wrangler.jsonc`; its secrets are set with `npx wrangler secret put NAME` in `cloudflare/`. Deploy it with
+`colima start --vz-rosetta`, then `cd cloudflare && npx wrangler deploy`. Its state is kept as gzip snapshots in D1
+(HANDOFF.md, State on 2026-12-24).
 
 | Where | Variable | Value |
 |---|---|---|
-| Railway `server` | `APP_ORIGIN` | `https://propstrade.vercel.app` |
-| Railway `server` | `TRUST_PROXY_HOPS` | `2` (Vercel's proxy + Railway's edge, so rate limits see the trader's IP) |
-| Vercel production | `VITE_API_URL` | `https://propstrade.vercel.app` |
-| Vercel production | `VITE_RPC_URL` | `https://propstrade.vercel.app/v1/rpc` (the server's RPC relay: the provider key stays in `RPC_URL`) |
+| Worker `propstrade-api` (`vars` in `cloudflare/wrangler.jsonc`) | `APP_ORIGIN` | `https://propstrade.pages.dev` |
+| Worker `propstrade-api` (`vars` in `cloudflare/wrangler.jsonc`) | `TRUST_PROXY_HOPS` | `1` (the Worker sets `X-Forwarded-For` to the visitor's `CF-Connecting-IP` only, so rate limits see the trader's IP) |
+| App build command line (step 2) | `VITE_API_URL` | `https://propstrade.pages.dev` |
+| App build command line (step 2) | `VITE_RPC_URL` | `https://propstrade.pages.dev/v1/rpc` (the server's RPC relay: the provider key stays in `RPC_URL`) |
 
-The live-update stream (`/v1/stream`) also goes through the rewrite; the app reconnects on its own if the proxy
-closes a long-lived connection. When the domain is bought, move the API to `api.<DOMAIN>` (section 6.5), point the
-rewrite (or `VITE_API_URL`) at it and set `APP_ORIGIN` to `https://<DOMAIN>`.
+The live-update stream (`/v1/stream`) also goes through the `/v1` proxy; the app reconnects on its own if the proxy
+closes a long-lived connection.
 
-Deployed 2026-09-23: Railway project `propstrade` (services `server` and `Postgres`, Postgres 18), Vercel project
-`propstrade` (team `penguinpeckers-projects`). New Railway services cannot use `server/railway.json` (config as code
-is deprecated for them), so its settings were applied to the service instance through the Railway API; keep them in
-sync with that file. Every Railway `server` variable is sealed and every Vercel variable is `sensitive`.
+Deployed 2026-12-14 (redeployed 2026-12-20/21 and 2026-12-24): the whole stack runs on Cloudflare, in the account in
+`cloudflare/wrangler.jsonc`, on the Workers Paid plan. The server's earlier Railway deployment (project `propstrade`,
+from 2026-09-23) is retired.
 
 ## 8. Post-deploy verification
 
@@ -611,7 +628,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Origin: https://example.com
 # 403  (writes from any other origin are refused)
 curl -s -H "Authorization: Bearer $ADMIN_API_TOKEN" https://api.<DOMAIN>/v1/admin/payouts     # []
 curl -sI https://<DOMAIN>/ | grep -iE '^(content-security-policy|x-frame-options|x-content-type-options):'
-# content-security-policy: default-src 'none'; … connect-src https://api.<DOMAIN> wss://api.<DOMAIN> ws://localhost:* http://localhost; … frame-ancestors 'none'
+# content-security-policy: default-src 'none'; … connect-src https://propstrade.pages.dev wss://propstrade.pages.dev https://<DOMAIN> wss://<DOMAIN> https://auth.privy.io ws://localhost:* http://localhost; … frame-ancestors 'none'
 # x-frame-options: DENY
 # x-content-type-options: nosniff
 ```
@@ -813,7 +830,7 @@ that sets the same thing as soon as a new one is created; before approving or ex
 | Lift restrictions | Per account, once its reason is gone: `curl -X POST -H "Authorization: Bearer $ADMIN_API_TOKEN" https://api.<DOMAIN>/v1/admin/funded/<FUNDED_ACCOUNT>/lift-restriction` → `{"id":…,"job":…}` (404 unknown account, 409 not restricted). Restricted accounts: `railway connect Postgres`, then `select address from funded_accounts where status = 'restricted';`. |
 | A chain job failed for good | Fix the cause, then `curl -X POST -H "Authorization: Bearer $ADMIN_API_TOKEN" https://api.<DOMAIN>/v1/admin/jobs/<JOB_ID>/retry` (id from the alert). |
 | Order fees due and the keeper cannot settle them | Payouts and closures of those accounts wait until the fees due are 0. Read what each due order still owes (`railway connect Postgres`, then `select o.order, g.status, o.assessed_usd - o.charged_usd - o.waived_usd as due, case when g.status = 'canceled' then 0 when g.status <> 'executed' or (not o.is_increase and x.size is null) then null when o.is_increase then o.assessed_usd - o.charged_usd - o.waived_usd else least(o.assessed_usd - o.charged_usd - o.waived_usd, least(o.assessed_usd, o.rate_usd + trunc(x.size * o.rate_bps / 10000, 6)) - o.charged_usd) end as charge from order_fees o join gm_orders g on g.address = o.order left join lateral (select sum(size_usd) as size from venue_fills f where f.order = o.order) x on true where o.funded_account = '<FUNDED_ACCOUNT>' and o.state = 'due';`: `charge` is what is left of each order's fee after earlier charges, the rate of its assessment on what it executed; empty while its outcome or its fill is not known yet: leave that order's `due` alone, or waive it once it is 24 h old). With the operators' fallback risk key (section 10.1) charge the sum of `charge` and waive the sum of `due − charge` over the rows with a charge: `OPERATOR_KEYPAIR=<FALLBACK_RISK_KEY_FILE> node scripts/admin/settle-order-fees.ts --funded <FUNDED_ACCOUNT> --charge <USDC> --waive <USDC>` (dry run), then `--execute`. It names the account's fees due and settlement count, so it fails rather than land twice; the server records it when indexed. |
-| RPC outage | Switch `RPC_URL` / `RPC_WS_URL` in Railway and `VITE_RPC_URL` in Vercel to another provider, redeploy both. |
+| RPC outage | Set the Worker secrets `RPC_URL` / `RPC_WS_URL` to another provider (`npx wrangler secret put NAME` in `cloudflare/`), redeploy the API (`npx wrangler deploy`) and check the container restarted. The app's `VITE_RPC_URL` is the server's own relay (`/v1/rpc`), so the app needs no change. |
 | Admin token or session secret exposed | Replace `ADMIN_API_TOKEN` / `SESSION_SECRET` in Railway (a new session secret signs everyone out). |
 
 ## 13. Hand over to Squads
@@ -937,8 +954,8 @@ Monthly (list prices on 2026-09-23; check before buying):
 | Service | Plan | Cost |
 |---|---|---|
 | Alchemy | Pay As You Go with a spend limit ($0.525 per 1M compute units, 10,000 CU/s; Free = 30M CU/month at 300 CU/s, smoke test only) | idle server ≈ 23M CU/month (≈ $12); + ≈ 41M CU/month ≈ $22 per funded account (venue loop and keeper each read every account every 5 s) |
-| Vercel | Pro (commercial use) | $20 per developer seat |
-| Railway | Hobby $5 or Pro $20 per workspace, each including that much usage; then per second (≈ $20/vCPU, $10/GB RAM, $0.15/GB volume per month) | ≈ $5–40 for one server + Postgres |
+| Cloudflare | Workers Paid, $5/month (required: Containers, D1); the always-on API container (standard-1, 4 GiB) is billed on top: memory every hour it runs after 25 GiB-hours included, CPU on active use only, 8 GB disk | $5 + ≈ $28–31 for the container (2026-12-24) |
+| Railway | not used since 2026-12-14 (the server moved to Cloudflare, row above) | — |
 | Domain | `props.trade` is a registry premium: ≈ $385 first year, ≈ $55 renewal (ordinary `.trade` names ≈ $5–27) | per year |
 | Telegram, Sentry (developer), Better Stack (free tier) | alerts, heartbeat, uptime | $0 |
 | KYC vendor (if used instead of manual review) | Persona startup program / Sumsub ≈ $1.85 per check, $299 minimum | per use |
@@ -961,7 +978,7 @@ variable that is not documented there and here):
 | `PROGRAM_ID` | no (yes on mainnet) | props_vault program id; must equal the SDK's |
 | `PORT`, `HOST` | no | listen address (8080, 0.0.0.0); Railway sets `PORT` |
 | `LOG_LEVEL` | no | pino level (info) |
-| `TRUST_PROXY_HOPS` | no | trusted reverse proxies (1 = Railway's edge; 2 when the app's Vercel rewrite fronts the API, see section 7) |
+| `TRUST_PROXY_HOPS` | no | trusted reverse proxies (1 = Railway's edge, or on Cloudflare the API Worker, which sets `X-Forwarded-For` to the visitor's `CF-Connecting-IP` only; section 7.1) |
 | `SIM_FILL_DELAY_MS` | no | sim keeper delay (2000, minimum 1000) |
 | `REFERRAL_REWARD_BPS` | no | referrers' share of the Props fee each settlement charges a funded order of the traders they referred, bps (1000 = 10 %, at most 5000; 0 stops new rewards; read when the indexer applies the settlement) |
 | `ORDER_FEE_USDC`, `ORDER_FEE_BPS` | no (0.10 and 10 at launch) | Props.trade's fee per order on practice and evaluation accounts until the program is live (flat USDC ≤ 2, bps ≤ 10; 0 = off, the default); the owner's rate is 2 and 10; then every stage reads the program's rate (section 10.1) |
@@ -978,8 +995,8 @@ App (`app/.env.example`; `app/tests/env-docs.test.js` checks the same for the ap
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `VITE_API_URL` | yes | API base URL, same site as the app; also the CSP's API origin |
-| `VITE_RPC_URL` | yes on mainnet | browser RPC endpoint: the server's relay, `<VITE_API_URL>/v1/rpc` (no provider key in the browser); also the CSP's RPC origins |
+| `VITE_API_URL` | yes | API base URL: the app's own origin, whose `/v1` proxy reaches the API (section 7) |
+| `VITE_RPC_URL` | yes on mainnet | browser RPC endpoint: the server's relay, `<VITE_API_URL>/v1/rpc` (no provider key in the browser) |
 | `VITE_CLUSTER` | no | `mainnet-beta` (default) or `localnet` |
 | `VITE_PROGRAM_ID` | no (set it) | the app refuses to sign in against an API reporting another program |
-| `VITE_PRIVY_APP_ID` | no (set it on mainnet) | Privy app id: offers the Google wallet (Privy's embedded Solana wallet) and allows auth.privy.io in the CSP; without it browser wallets, which need the address lookup table first (section 7) |
+| `VITE_PRIVY_APP_ID` | no (set it on mainnet) | Privy app id: offers the Google wallet (Privy's embedded Solana wallet); without it browser wallets, which need the address lookup table first (section 7) |

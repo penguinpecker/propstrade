@@ -196,7 +196,7 @@ sequenceDiagram
 | `packages/gmtrade/` | Exchange data client: catalog, keeper API, market info, candles, indexer, onchain decoding |
 | `packages/gmsol-wasm/` | The exchange SDK built to WASM (node and web) for the exact fill and liquidation model |
 | `server/` | Fastify API and stream, modules `marketdata`, `sim`, `chain` (indexer, fee ledger, jobs), `keeper`; `drizzle/` migrations |
-| `app/` | Vite/React trading interface; `middleware.js` edge geo-block and CSP; `tests/` browser suites |
+| `app/` | Vite/React trading interface; `functions/` Pages middleware (geo-block, CSP) and the `/v1` proxy; `tests/` browser suites |
 | `tests/program/` | LiteSVM and local-validator suites for the program (mainnet rent, real exchange binary) |
 | `scripts/admin/` | Operator scripts: initialize, authorities, tiers, markets, capital, pauses, order fee, settlements |
 | `scripts/local-stack.ts` | The whole stack on a local validator with cloned mainnet accounts |
