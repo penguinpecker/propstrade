@@ -55,6 +55,7 @@ npm run typecheck --workspace @props/server
 | `GET /v1/admin/kyc?status=&limit=` | admin | review queue with the linked chain job's status |
 | `POST /v1/admin/kyc/:id/approve` `{ identityHash, country, region? }` | admin | 32-byte hex salted identity hash, made by `scripts/admin/identity-hash.ts` from the reviewed document, and the residence the documents show (checked like `/v1/kyc/start`, recorded on the request); queues a sealed `set_identity` chain job; one approved wallet per identity |
 | `POST /v1/admin/kyc/:id/reject` `{ reason }` | admin | |
+| `POST /v1/admin/practice/:wallet/reset` | admin | the wallet's practice account reset to a fresh one with its full loss allowance, as its own reset does; 404 if it has none; audited |
 | `GET /v1/referrals` | – | `{ rewardBps }`: the referral program's reward rate (`src/routes/referrals.ts`) |
 | `GET /v1/referrals/:code` | – | `{ valid }`: whether a referral code exists, typed in any case (`src/routes/referrals.ts`); 60 a minute per client; `no-store` |
 | `GET /v1/me/referrals` | cookie | `ReferralSummary`: the wallet's code (given at its first sign-in), its referrer's code, whether it may still add one and until when, its referees, their funded volume, rewards earned / paid / owed, the latest 50 rewards (referees masked, first 4 … last 4) |

@@ -8,7 +8,7 @@ import type { Fill, Order, PriceTick, SimOrderRequest, SimOrderResponse } from '
 import { USDC_MINT, decodeMarket, decodePosition, formatFixed } from '@props/gmtrade';
 import { model, type ModelInput } from '@props/gmsol-wasm';
 import { fromUnitPrice, toUnitPrice } from '@props/sdk';
-import { accounts, equitySnapshots, notifications, simFills, simOrders, simPositions, simResults } from '../../src/db/schema.js';
+import { accounts, adminAuditLog, equitySnapshots, notifications, simFills, simOrders, simPositions, simResults } from '../../src/db/schema.js';
 import { tradesRoot } from '@props/shared/merkle';
 import { stampPosition, triggered, withPosition } from '../../src/modules/sim/model.js';
 import type { EvaluationResult } from '../../src/modules/types.js';
@@ -711,6 +711,25 @@ describe('account rules', () => {
     await base('SOL');
     expect((await place(u, id, { sizeUsd: '1000', collateralUsd: '100' })).statusCode, 'the whole fresh account').toBe(200);
     expect((await place(u, id, { sizeUsd: '1000', collateralUsd: '100' })).statusCode, 'nothing beyond its 1,000 USD exposure').toBe(422);
+  });
+
+  it('lets an operator reset an existing practice account, with an audit row', async () => {
+    const u = await t.user();
+    const id = await t.practice(u);
+    await base('SOL');
+    await placed(u, id, { sizeUsd: '1000', collateralUsd: '100' });
+    await t.tick(t.md.scaled('SOL', 1, later()));
+    expect(await positions(u, id)).toHaveLength(1);
+    const reset = (wallet: string, token = 'y'.repeat(64)) =>
+      t.app.inject({ method: 'POST', url: `/v1/admin/practice/${wallet}/reset`, headers: { authorization: `Bearer ${token}` } });
+    expect((await reset(u.wallet, 'z'.repeat(64))).statusCode).toBe(401);
+    expect((await reset('not-a-wallet')).statusCode).toBe(400);
+    expect((await reset(Keypair.generate().publicKey.toBase58())).statusCode, 'no practice account: none is opened').toBe(404);
+    const res = await reset(u.wallet);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ id, status: 'active', equity: '1000', availableMargin: '100' });
+    expect(await positions(u, id)).toEqual([]);
+    expect(await t.db.select().from(adminAuditLog).where(eq(adminAuditLog.target, u.wallet))).toMatchObject([{ action: 'practice.reset', details: { accountId: id } }]);
   });
 });
 

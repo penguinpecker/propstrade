@@ -1,8 +1,15 @@
 // /v1/sim/* and /v1/practice/* (api.ts). Every route needs a signed-in wallet and reaches only that wallet's accounts,
-// except the fill list of an evaluation whose result is onchain, which anyone can read.
+// except the fill list of an evaluation whose result is onchain, which anyone can read, and the operator's practice
+// reset under /v1/admin.
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { Db } from '../../db/client.ts';
+import { accounts, adminAuditLog } from '../../db/schema.ts';
 import { ApiError, parse } from '../../errors.ts';
+import { walletSchema } from '../../lib/solana.ts';
+import { adminAuth, audit } from '../../routes/admin.ts';
+import { practiceId } from './book.ts';
 import type { Engine } from './engine.ts';
 import type { createReader } from './read.ts';
 
@@ -22,13 +29,14 @@ const ProtectionBody = z.object({ takeProfit: price.nullable(), stopLoss: price.
 const AccountParams = z.object({ id: z.string().min(1).max(128) });
 const OrderParams = AccountParams.extend({ orderId: z.uuid() });
 const PositionParams = AccountParams.extend({ positionId: z.uuid() });
+const WalletParams = z.object({ wallet: walletSchema });
 
 const walletOf = (req: FastifyRequest): string => {
   if (!req.wallet) throw new ApiError(401, 'unauthorized', 'Sign in with your wallet first');
   return req.wallet;
 };
 
-export function registerRoutes(app: FastifyInstance, engine: Engine, reader: ReturnType<typeof createReader>) {
+export function registerRoutes(app: FastifyInstance, engine: Engine, reader: ReturnType<typeof createReader>, d: { db: Db; adminToken: string }) {
   const auth = { preHandler: app.requireWallet };
 
   app.post('/v1/sim/:id/orders', auth, async (req) => {
@@ -54,4 +62,18 @@ export function registerRoutes(app: FastifyInstance, engine: Engine, reader: Ret
     return fills;
   });
   app.post('/v1/practice/reset', auth, async (req) => engine.resetPractice(walletOf(req)));
+
+  // The same reset done by an operator for a wallet's existing practice account (a full loss allowance again). The
+  // reset runs in its own transaction, so the audit row follows it rather than sharing it.
+  app.register(async (admin) => {
+    admin.addHook('onRequest', adminAuth(d.adminToken));
+    admin.post('/practice/:wallet/reset', async (req) => {
+      const { wallet } = parse(WalletParams, req.params);
+      const [existing] = await d.db.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, practiceId(wallet)));
+      if (!existing) throw new ApiError(404, 'not_found', 'This wallet has no practice account');
+      const summary = await engine.resetPractice(wallet);
+      await d.db.insert(adminAuditLog).values(audit(req, 'practice.reset', wallet, { accountId: summary.id }));
+      return summary;
+    });
+  }, { prefix: '/v1/admin' });
 }

@@ -28,7 +28,7 @@ export default async function register(ctx: ModuleContext) {
     sealer: createSealer(ctx.config.SESSION_SECRET), orderFeeRate,
   });
   const reader = createReader(ctx.db, marketdata, engine.ensurePractice, orderFeeRate);
-  registerRoutes(ctx.app, engine, reader);
+  registerRoutes(ctx.app, engine, reader, { db: ctx.db, adminToken: ctx.config.ADMIN_API_TOKEN });
   const leader = runAsLeader({ databaseUrl: ctx.config.DATABASE_URL, key: LOCK_KEYS.sim, signal: ctx.signal, log: ctx.log, run: engine.lead });
 
   const service: SimService & { engine: typeof engine; stopped: Promise<void> } = {
