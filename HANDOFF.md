@@ -46,13 +46,14 @@ also has README.md, SECURITY.md, CONTRIBUTING.md and THIRD-PARTY-NOTICES.md.
     `app/functions/_middleware.js` = geo-block + CSP; `app/functions/v1/[[path]].js` proxies /v1/* to the API Worker
     through the `API` service binding (`app/wrangler.jsonc`), with a per-data-centre edge cache for public GETs.
   - API: Worker `propstrade-api` (`cloudflare/`) → ONE container (Durable Object `primary-v3`, standard-1 = ½ vCPU and
-    4 GiB, pinned to western Europe next to the exchange) running Postgres 18 and the server (`cloudflare/Dockerfile`,
+    4 GiB, pinned to western Europe next to the exchange, instance in mad01) running Postgres 18 and the server (`cloudflare/Dockerfile`,
     `entrypoint.sh`). A cron pings /v1/health every 5 minutes, so it never sleeps (≈ 27–32 USD/month always on).
   - State: Postgres lives in the container. `cloudflare/sync-state.mjs` keeps gzip snapshots in D1
     `propstrade-state-db` (`cloudflare/schema.sql`): the database 15 s after writes (no chart data) and the chart
     history (candle_windows, to the backfill's depth) hourly, both at shutdown; restored at boot (history in the
     background); the latest 3 complete snapshots kept per stream. NOT kept: price_bars, so the 1m/3m charts start empty
-    after every container restart (a deploy).
+    after every container restart (a deploy). Do not count on the shutdown flush (none landed on the 12-24 rollout): a
+    restart can lose the last 15 s of writes.
   - Client address: the Worker sets X-Forwarded-For to CF-Connecting-IP only and the server trusts one hop
     (TRUST_PROXY_HOPS=1). Before 12-24 every pages.dev visitor arrived as one address (2a06:98c0:3600::103) and shared
     one 300/min rate limit and the 10-stream cap.

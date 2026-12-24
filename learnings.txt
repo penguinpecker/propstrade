@@ -1362,3 +1362,49 @@ Pinocchio evaluated (2026-09-23; measured in a scratch copy, 59/59 LiteSVM tests
   retired; update the files here and push with the code. Never create a new repo unless the owner asks for one.
 - The repo is public: before every push of these files, scan them for keys, secrets and traders' personal data
   (emails, Privy ids). Transaction signatures and program/pool addresses are public chain data and may stay.
+
+2026-12-24 SLOW DATA LOADING ON CLOUDFLARE: causes measured, fixed and DEPLOYED 8f50fab (Worker 3c33d84f, Pages b8c928a7)
+- Production had moved to Cloudflare on 2026-12-14 without a commit (committed as deployed in ddb46c8): Pages proxy ->
+  Worker -> ONE container with Postgres inside, state as gzip SQL snapshots in D1.
+- Cause 1, the big one: the Pages Function fetched the Worker by its public workers.dev URL. A Worker's fetch to another
+  zone arrives with CF-Connecting-IP = 2a06:98c0:3600::103 for EVERY visitor, so the whole site shared one 300/min
+  rate-limit bucket, the 30/min auth limit and the 10-streams-per-address cap (from the 11th tab: "Reconnecting…").
+  Measured: pages.dev and a direct request carrying that X-Forwarded-For counted down one bucket. Fix: a service
+  binding (app/wrangler.jsonc). After it, pages.dev and direct requests from one machine share that machine's bucket,
+  and a client X-Forwarded-For changes nothing (299 -> 293 over 7 mixed requests).
+- The Worker used to APPEND cf-connecting-ip to the client's X-Forwarded-For with TRUST_PROXY_HOPS=2, so any caller
+  could pick its req.ip (a fresh rate-limit bucket per request). Now XFF = CF-Connecting-IP only, hops 1. Cloudflare
+  refuses a client-sent CF-Connecting-IP (403, error 1000); True-Client-IP is NOT protected below Enterprise.
+- Cause 2: sleepAfter 30m plus a cold boot that restores the database (the first request after the 12-24 rollout
+  waited 19.7 s); the keeper, sim and chain loops stopped while asleep. Fix: a cron (*/5) pings /v1/health through the
+  Durable Object, which renews sleepAfter in @cloudflare/containers 0.3.7. Always-on standard-1 = about 27-32 USD/month.
+- Cause 3: placement. The container ran in bom12, while the exchange's four services (keeper API, candles, market info,
+  trade indexer) all answer from Frankfurt (20-60 ms there vs 0.3-1 s from Mumbai, Globalping 12-24). constraints.regions
+  ["WEUR"] put the instance in mad01; candle calls 57 ms right after (311-870 ms before). The cost for India: /v1/health
+  first byte 0.18-0.25 s -> 0.28-0.30 s (one India-Europe round trip on uncached calls). The Durable Object stays where
+  it was created; a location hint only applies to a new id.
+- Cause 4: chart history (candle_windows) was left out of the snapshot, so every restart refilled it from the exchange
+  for about an hour. Size: 36 KB of JSON per 300-bar page, gzip 2.8x; the backfill's depth (1,000 bars of 5m/15m, 2,000
+  of the rest, 57 markets) is about 1,650 pages = 60 MB of COPY text = 21-26 MB gzip. Inside the 15 s pg_dump it would
+  have pushed pg_dump past its 64 MiB buffer within days (= no backups at all). Now its own stream (D1 table
+  candle_snapshots): hourly and at shutdown, in parts of 64 chunks per request (a Worker holds a request in 128 MB),
+  restored in the background through a temp table + ON CONFLICT DO NOTHING. price_bars (the 1m/3m record) is still not
+  kept, so those charts start empty after a restart.
+- Snapshot protocol, after two review rounds: the paged protocol lives under /__state/v2 (the old paths still serve an
+  older container, and a rolled-back Worker answers 404 there); a generation counts only when complete and of one
+  sha256; retention keeps the 3 newest COMPLETE generations and runs in the completing part; rows without a complete
+  snapshot stop the boot instead of starting an empty database; a failed upload is retried at the next tick; the
+  snapshot jobs run niced; entrypoint.sh's set -e used to exit at a failed wait, before the final backups.
+- OBSERVED on the 12-24 rollout: the old container wrote NO final snapshot at SIGTERM (the newest stayed generation 169
+  from 04:55 IST; nothing had been written since, so nothing was lost). Do not count on the shutdown flush: the 15 s
+  backup is what protects writes (at most 15 s lost per restart, i.e. per deploy).
+- The Pages config must be wrangler.jsonc: Wrangler looks for wrangler.json, then wrangler.jsonc, through every parent
+  folder before any wrangler.toml, and the build machine has a parent wrangler.jsonc that would win silently.
+- Still open: the Pages edge cache (caches.default on pages.dev) misses almost always (3/3 MISS for /v1/markets after
+  the deploy); a custom domain + Cache Rules is the fix. propstrade.vercel.app still proxies /v1 to workers.dev, so its
+  visitors share Vercel's egress addresses for rate limits: redirect or retire it (owner's call).
+- Local testing: esbuild (Go) crashes under Rosetta in a linux/amd64 container on Apple silicon (also with
+  GODEBUG=asyncpreemptoff=1), so the real server cannot run in the local image; the entrypoint lifecycle was tested with
+  a stub main.ts copied in (docker cp: colima cannot see /private/tmp mounts). linux/arm64 builds fail at npm ci.
+- Tests: app vitest 218/218, e2e all checks, Worker tsc --strict clean, a round trip on Postgres + wrangler dev + local
+  D1, and the built container's boot, SIGTERM and crash paths.
